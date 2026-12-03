@@ -1,0 +1,721 @@
+{% extends "core/base.html" %}
+
+{% block title %}Pannello Operatore - VerdeVia{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrapper" style="padding:0;">
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <header class="dashboard-header" style="justify-content: space-between; margin-bottom: 0; padding: 1rem 1.5rem;">
+        <div>
+            <h1 style="font-size: 1.5rem;">Pannello Operatore</h1>
+            <p style="color: #64748b; font-size: 0.9rem;">Gestione Flotta, Ticket e Account</p>
+        </div>
+        <a href="{% url 'logout' %}" style="color: #ef4444; font-size: 0.9rem; font-weight: 500; text-decoration: none;">Esci</a>
+    </header>
+
+    <div style="padding: 0 1.5rem 2rem;">
+        <!-- KPI Cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 2rem;">
+            <div class="stat-card" style="background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value">{{ flotta_totale }}</div>
+                <div class="stat-label">Flotta Totale</div>
+            </div>
+            <div class="stat-card" style="background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value">{{ mezzi_in_uso }}</div>
+                <div class="stat-label">Mezzi in uso</div>
+            </div>
+            <div class="stat-card" style="background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value" style="color: #ef4444;">{{ mezzi_da_revisionare|length }}</div>
+                <div class="stat-label">Da Revisionare</div>
+            </div>
+            <div class="stat-card" style="background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value" style="color: #f59e0b;">{{ ticket_aperti }}</div>
+                <div class="stat-label">Ticket Aperti</div>
+            </div>
+        </div>
+
+        <!-- SEZIONE: Ricerca Corsa (UC-23) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🔍 Ricerca Dettaglio Corsa</h2>
+        <div style="background: white; border-radius: 16px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem; display: flex; gap: 15px; align-items: flex-end;">
+            <div style="flex: 1;">
+                <label for="cercaIdCorsa" style="display: block; font-size: 0.9rem; font-weight: 500; color: #475569; margin-bottom: 8px;">Inserisci ID Corsa</label>
+                <input type="number" id="cercaIdCorsa" placeholder="Es. 1234" style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; outline: none; font-family: Inter, sans-serif;">
+            </div>
+            <button onclick="cercaCorsa()" style="padding: 12px 24px; background: #3b82f6; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">Cerca Corsa</button>
+        </div>
+        <!-- SEZIONE: Gestione Mezzi Rapida (Blocco Remoto) (UC-14) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">⚡ Gestione Mezzi Rapida (Blocco/Sblocco)</h2>
+        <div style="background: white; border-radius: 16px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem; display: flex; gap: 15px; align-items: flex-end;">
+            <div style="flex: 1;">
+                <label for="gestioneMezzoId" style="display: block; font-size: 0.9rem; font-weight: 500; color: #475569; margin-bottom: 8px;">Inserisci ID Mezzo</label>
+                <input type="number" id="gestioneMezzoId" placeholder="Es. 5" style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; outline: none; font-family: Inter, sans-serif;">
+            </div>
+            <button onclick="eseguiAzioneOperatoreTesto('blocca')" style="padding: 12px 24px; background: #ef4444; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">Blocca Mezzo</button>
+            <button onclick="eseguiAzioneOperatoreTesto('sblocca')" style="padding: 12px 24px; background: #10b981; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">Sblocca Mezzo</button>
+        </div>
+        <!-- SEZIONE: Mezzi da Ispezionare (UC-12) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🔧 Mezzi da Ispezionare / Revisionare</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if mezzi_da_revisionare %}
+                {% for mezzo in mezzi_da_revisionare %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">{{ mezzo.get_tipologia_display }} #{{ mezzo.id_mezzo }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">🔋 {{ mezzo.livello_carica }}% • Usura: {{ mezzo.livello_usura }}/5 • Segnalazione attiva</div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button onclick="eseguiAzioneOperatore({{ mezzo.id_mezzo }}, 'ispeziona')" style="padding: 6px 12px; font-size: 0.85rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;" title="Risolvi segnalazione e rimetti disponibile">✅ Ispeziona</button>
+                        <button onclick="apriModalManutenzione({{ mezzo.id_mezzo }})" style="padding: 6px 12px; font-size: 0.85rem; background: #f59e0b; color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;" title="Pianifica un intervento in officina">🛠️ Pianifica</button>
+                        <button onclick="eseguiAzioneOperatore({{ mezzo.id_mezzo }}, 'blocca')" style="padding: 6px 12px; font-size: 0.85rem; background: #ef4444; color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;" title="Blocca mezzo">🔒 Blocca</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun mezzo da revisionare. ✨</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Mezzi in Manutenzione Pianificata (UC-12) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🛠️ Interventi di Manutenzione Pianificati</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if interventi_manutenzione %}
+                {% for intervento in interventi_manutenzione %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold; color: #f59e0b;">{{ intervento.id_mezzo.get_tipologia_display }} #{{ intervento.id_mezzo.id_mezzo }} (IN MANUTENZIONE)</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">Intervento #{{ intervento.id_intervento }} • Programmato per: {{ intervento.data_pianificata|date:"d/m/Y H:i" }}</div>
+                        <div style="font-size: 0.85rem; color: #475569; margin-top: 4px;"><em>"{{ intervento.descrizione }}"</em></div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button onclick="completaManutenzione({{ intervento.id_intervento }})" style="padding: 6px 12px; font-size: 0.85rem; background: #10b981; color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;">✅ Completa Intervento</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun intervento pianificato al momento.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Mezzi Bloccati -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🛑 Mezzi Bloccati</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if mezzi_bloccati %}
+                {% for mezzo in mezzi_bloccati %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold; color: #ef4444;">{{ mezzo.get_tipologia_display }} #{{ mezzo.id_mezzo }} (BLOCCATO)</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">🔋 {{ mezzo.livello_carica }}% • Usura: {{ mezzo.livello_usura }}/5</div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button onclick="eseguiAzioneOperatore({{ mezzo.id_mezzo }}, 'sblocca')" style="padding: 6px 12px; font-size: 0.85rem; background: #10b981; color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;">🔓 Sblocca</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun mezzo bloccato.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Aree di Parcheggio (UC-21, IF-OP.02, IF-OP.04) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🅿️ Aree di Parcheggio (Obbligo Fine Corsa)</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            <!-- Form Creazione -->
+            <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+                <h3 style="font-size: 0.95rem; margin-bottom: 10px; color: #475569;">Crea Nuova Area di Parcheggio</h3>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <input type="text" id="nuovaAreaNome" placeholder="Nome Area (es. Piazza Roma)" style="flex: 1; min-width: 150px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    <input type="number" id="nuovaAreaIncentivo" placeholder="Incentivo (€)" step="0.50" min="0" style="width: 120px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    <button onclick="creaAreaParcheggio()" style="padding: 8px 16px; background: var(--color-primary); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">+ Crea Area</button>
+                </div>
+            </div>
+            
+            <!-- Lista Aree -->
+            {% if aree_parcheggio %}
+                {% for area in aree_parcheggio %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">{{ area.nome_zona }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">Area con obbligo di termine corsa</div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="font-size: 0.85rem; color: #64748b;">Bonus (€):</span>
+                        <input type="number" id="incentivo_{{ area.id_zona }}" value="{{ area.incentivo_offerto|default:'0' }}" step="0.50" min="0" style="width: 70px; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <button onclick="aggiornaIncentivo({{ area.id_zona }})" style="padding: 6px 12px; background: #3b82f6; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Salva Bonus</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessuna area di parcheggio configurata.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Ticket Assistenza (UC-22) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">🎫 Ticket Assistenza</h2>
+        
+        <h3 style="font-size: 1rem; margin-bottom: 0.5rem; color:#475569;">I tuoi Ticket in lavorazione</h3>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 1.5rem;">
+            {% if my_tickets %}
+                {% for ticket in my_tickets %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid var(--color-primary);">
+                    <div>
+                        <div style="font-weight: bold;">Ticket #{{ ticket.id_ticket }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">Categoria: {{ ticket.get_categoria_display }} • Utente: {{ ticket.id_utente.nome }} {{ ticket.id_utente.cognome }}</div>
+                    </div>
+                    <button onclick="apriChatOperatore({{ ticket.id_ticket }})" style="padding: 6px 12px; font-size: 0.85rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:600;">Apri Chat</button>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun ticket in lavorazione.</div>
+            {% endif %}
+        </div>
+
+        <h3 style="font-size: 1rem; margin-bottom: 0.5rem; color:#475569;">Nuovi Ticket da prendere in carico</h3>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if tickets %}
+                {% for ticket in tickets %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">Ticket #{{ ticket.id_ticket }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">Categoria: {{ ticket.get_categoria_display }} • Utente: {{ ticket.id_utente.nome }} {{ ticket.id_utente.cognome }}</div>
+                    </div>
+                    <button onclick="prendiInCarico({{ ticket.id_ticket }})" style="padding: 6px 12px; font-size: 0.85rem; border: 1px solid var(--color-primary); color: var(--color-primary); background: transparent; border-radius: 6px; cursor:pointer; font-weight:500;">Prendi in carico</button>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun ticket aperto in coda. ✨</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Gestione Account Utenti (UC-13) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">👤 Gestione Account Utenti</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if utenti_lista %}
+                {% for u in utenti_lista %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">{{ u.nome }} {{ u.cognome }} <span style="color:#94a3b8; font-weight:400;">#{{ u.id_utente }}</span></div>
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            {{ u.email }} •
+                            {% if u.stato_account == 'attivo' %}<span style="color:#10b981;">●</span> Attivo
+                            {% elif u.stato_account == 'sospeso' %}<span style="color:#f59e0b;">●</span> Sospeso
+                            {% elif u.stato_account == 'bloccato' %}<span style="color:#ef4444;">●</span> Bloccato
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button onclick="sospiendiUtente({{ u.id_utente }})" style="padding: 6px 12px; font-size: 0.85rem; background: #f59e0b; color: white; border: none; border-radius: 6px; cursor:pointer;">Sospendi</button>
+                        <button onclick="bloccaUtente({{ u.id_utente }})" style="padding: 6px 12px; font-size: 0.85rem; background: #ef4444; color: white; border: none; border-radius: 6px; cursor:pointer;">Blocca Definitivo</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun utente registrato.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Corse Terminate — Posizione Fine Corsa (UC-23) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">📍 Corse Terminate — Posizione Rilascio</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if corse_terminate %}
+                {% for corsa in corse_terminate %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">Corsa #{{ corsa.id_corsa }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            {{ corsa.id_mezzo.get_tipologia_display }} #{{ corsa.id_mezzo.id_mezzo }} •
+                            Utente: {{ corsa.id_utente.nome }} {{ corsa.id_utente.cognome }} •
+                            €{{ corsa.importo_totale|default:"0.00" }}
+                        </div>
+                        <div style="font-size: 0.8rem; color: #94a3b8;">
+                            Terminata: {{ corsa.fine_corsa|date:"d/m/Y H:i" }}
+                        </div>
+                    </div>
+                    <button onclick="mostraPosizione({{ corsa.id_corsa }})" style="padding: 6px 12px; font-size: 0.85rem; border: 1px solid #3b82f6; color: #3b82f6; background: transparent; border-radius: 6px; cursor:pointer;">📍 Mappa</button>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessuna corsa terminata.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Modal Posizione Fine Corsa -->
+<div id="modalMappa" class="modal-overlay">
+    <div class="modal-content" style="max-width:500px;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">📍 Posizione Rilascio Mezzo</h2>
+        <div id="mapCorsa" style="height:300px; border-radius:12px; margin-bottom:1rem; background:#e2e8f0;"></div>
+        <div id="dettaglioCorsa" style="background:#f8fafc; border-radius:12px; padding:1rem; margin-bottom:1rem;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
+                <span style="color:#64748b;">Mezzo</span>
+                <span style="font-weight:600;" id="mapMezzo">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
+                <span style="color:#64748b;">Importo</span>
+                <span style="font-weight:600;" id="mapImporto">--</span>
+            </div>
+        </div>
+        <button onclick="chiudiMappa()" style="width:100%; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Chiudi</button>
+    </div>
+</div>
+
+<!-- Modal Pianifica Manutenzione -->
+<div id="modalPianifica" class="modal-overlay">
+    <div class="modal-content" style="max-width:400px;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">🛠️ Pianifica Manutenzione</h2>
+        <input type="hidden" id="manutenzioneIdMezzo">
+        <label style="display:block; margin-bottom:0.5rem; font-weight:500;">Data e Ora Pianificata</label>
+        <input type="datetime-local" id="manutenzioneData" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+        
+        <label style="display:block; margin-bottom:0.5rem; font-weight:500;">Descrizione Intervento</label>
+        <textarea id="manutenzioneDesc" rows="3" placeholder="Es. Sostituzione freni e controllo batteria" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem; resize:none;"></textarea>
+        
+        <div style="display:flex; gap:10px;">
+            <button onclick="chiudiModalManutenzione()" style="flex:1; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Annulla</button>
+            <button onclick="confermaManutenzione()" style="flex:1; padding:10px; background:#f59e0b; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Conferma</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Chat Operatore -->
+<div id="modalChatOperatore" class="modal-overlay">
+    <div class="modal-content" style="max-height: 85vh; display:flex; flex-direction:column; max-width:500px;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem; display:flex; justify-content:space-between;">
+            <span>💬 Ticket #<span id="chatOpIdTicket">--</span></span>
+            <button onclick="chiudiTicketDefinitivamente()" id="btnChiudiTicket" style="font-size:0.85rem; padding:6px 12px; border-radius:6px; background:#ef4444; color:white; border:none; cursor:pointer;">Chiudi Ticket</button>
+        </h2>
+        
+        <div id="chatOpHistory" style="flex:1; overflow-y:auto; background:#f8fafc; border-radius:12px; padding:10px; margin-bottom:1rem; display:flex; flex-direction:column; gap:10px; min-height:300px; max-height:400px;">
+            <!-- Messaggi aggiunti dinamicamente qui -->
+        </div>
+        
+        <div style="display:flex; gap:8px;" id="chatOpInputArea">
+            <input type="text" id="chatOpNuovoMessaggio" placeholder="Rispondi all'utente..." style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; font-family:Inter, sans-serif;">
+            <button onclick="inviaMessaggioOperatore()" style="padding:10px 16px; background:var(--color-primary); color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Invia</button>
+        </div>
+        
+        <button onclick="chiudiChatOperatore()" style="width:100%; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer; margin-top:1rem;">Chiudi Finestra</button>
+    </div>
+</div>
+
+<script>
+    let mapCorsa = null;
+
+    function apriModalManutenzione(idMezzo) {
+        document.getElementById('manutenzioneIdMezzo').value = idMezzo;
+        
+        // Imposta la data/ora corrente come default
+        const now = new Date();
+        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        document.getElementById('manutenzioneData').value = now.toISOString().slice(0, 16);
+        
+        document.getElementById('manutenzioneDesc').value = '';
+        document.getElementById('modalPianifica').style.display = 'flex';
+    }
+
+    function chiudiModalManutenzione() {
+        document.getElementById('modalPianifica').style.display = 'none';
+    }
+
+    async function confermaManutenzione() {
+        const idMezzo = document.getElementById('manutenzioneIdMezzo').value;
+        const data = document.getElementById('manutenzioneData').value;
+        const desc = document.getElementById('manutenzioneDesc').value.trim();
+
+        if(!data || !desc) {
+            alert("Compila tutti i campi.");
+            return;
+        }
+
+        const res = await fetch("{% url 'api_pianifica_manutenzione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                id_mezzo: idMezzo,
+                data_pianificata: data,
+                descrizione: desc
+            })
+        });
+        const respData = await res.json();
+        if(respData.success) {
+            alert("Manutenzione pianificata con successo!");
+            window.location.reload();
+        } else {
+            alert("Errore: " + respData.error);
+        }
+    }
+
+    async function completaManutenzione(idIntervento) {
+        if(!confirm("Confermi di aver completato questo intervento? Il mezzo tornerà DISPONIBILE sulla mappa.")) return;
+        
+        const res = await fetch("{% url 'api_operatore_azione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_intervento: idIntervento, azione: 'completa_manutenzione'})
+        });
+        const data = await res.json();
+        if(data.success) {
+            alert("Intervento completato! Mezzo sbloccato.");
+            window.location.reload();
+        } else {
+            alert("Errore: " + data.error);
+        }
+    }
+</script>
+
+<!-- MODALE UC-23: Dettaglio Corsa e Mappa -->
+<div id="modalDettaglioCorsa" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center;">
+    <div style="background:white; width:90%; max-width:600px; border-radius:16px; padding:25px; box-shadow:0 10px 25px rgba(0,0,0,0.2); display:flex; flex-direction:column;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+            <h3 style="margin:0; font-size:1.4rem; color:#1e293b;">Dettaglio Corsa #<span id="dettaglioCorsaId"></span></h3>
+            <button onclick="chiudiModalDettaglioCorsa()" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:#94a3b8;">&times;</button>
+        </div>
+        
+        <div style="background:#f8fafc; padding:15px; border-radius:8px; margin-bottom:15px; font-size:0.95rem; color:#334155;">
+            <p style="margin: 0 0 8px;"><strong>Mezzo:</strong> <span id="dettaglioCorsaMezzo"></span></p>
+            <p style="margin: 0 0 8px;"><strong>Stato Corsa:</strong> <span id="dettaglioCorsaStato" style="font-weight:bold; color:#10b981;"></span></p>
+            <p style="margin: 0 0 8px;"><strong>Inizio:</strong> <span id="dettaglioCorsaInizio"></span></p>
+            <p style="margin: 0 0 8px;"><strong>Fine (Rilascio):</strong> <span id="dettaglioCorsaFine"></span></p>
+            <p style="margin: 0;"><strong>Importo:</strong> €<span id="dettaglioCorsaImporto"></span></p>
+        </div>
+
+        <h4 style="margin: 0 0 10px; color:#1e293b;">📍 Posizione di Rilascio</h4>
+        <div id="mapDettaglioCorsa" style="height: 250px; border-radius: 8px; border: 1px solid #cbd5e1; background: #e2e8f0; display:flex; justify-content:center; align-items:center; color:#64748b;">
+            Caricamento mappa...
+        </div>
+
+        <div style="margin-top: 20px; text-align:right;">
+            <button onclick="chiudiModalDettaglioCorsa()" style="padding:10px 20px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Chiudi</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let corsaMap = null;
+let corsaMarker = null;
+
+async function cercaCorsa() {
+    const idCorsa = document.getElementById('cercaIdCorsa').value.trim();
+    if (!idCorsa) {
+        alert("Inserisci un ID Corsa valido.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`{% url 'api_operatore_dettaglio_corsa' %}?id_corsa=${idCorsa}`);
+        const data = await res.json();
+        
+        if (data.success && data.dettaglio) {
+            const dett = data.dettaglio;
+            document.getElementById('dettaglioCorsaId').innerText = dett.id;
+            document.getElementById('dettaglioCorsaMezzo').innerText = dett.mezzo_tipologia + " #" + dett.mezzo_id;
+            document.getElementById('dettaglioCorsaStato').innerText = dett.stato.toUpperCase();
+            document.getElementById('dettaglioCorsaInizio').innerText = dett.inizio ? new Date(dett.inizio).toLocaleString('it-IT') : '-';
+            document.getElementById('dettaglioCorsaFine').innerText = dett.fine ? new Date(dett.fine).toLocaleString('it-IT') : '-';
+            document.getElementById('dettaglioCorsaImporto').innerText = parseFloat(dett.importo).toFixed(2);
+            
+            document.getElementById('modalDettaglioCorsa').style.display = 'flex';
+            
+            // Fix Leaflet map rendering in a hidden modal
+            setTimeout(() => {
+                if (!corsaMap) {
+                    corsaMap = L.map('mapDettaglioCorsa').setView([dett.lat_rilascio || 0, dett.lng_rilascio || 0], 15);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; OpenStreetMap contributors'
+                    }).addTo(corsaMap);
+                }
+                
+                if (dett.lat_rilascio && dett.lng_rilascio) {
+                    const latlng = [dett.lat_rilascio, dett.lng_rilascio];
+                    corsaMap.setView(latlng, 15);
+                    if (corsaMarker) {
+                        corsaMarker.setLatLng(latlng);
+                    } else {
+                        corsaMarker = L.marker(latlng).addTo(corsaMap)
+                            .bindPopup(`<b>Punto di rilascio</b><br>Corsa #${dett.id}`);
+                    }
+                    corsaMarker.openPopup();
+                }
+                
+                corsaMap.invalidateSize();
+            }, 100);
+            
+        } else {
+            alert("Corsa non trovata o errore: " + (data.error || ''));
+        }
+    } catch (e) {
+        alert("Errore di connessione al server.");
+        console.error(e);
+    }
+}
+
+function chiudiModalDettaglioCorsa() {
+    document.getElementById('modalDettaglioCorsa').style.display = 'none';
+}
+
+    async function eseguiAzioneOperatore(idMezzo, azione) {
+        if(!confirm(`Vuoi eseguire l'azione "${azione}" sul mezzo #${idMezzo}?`)) return;
+        
+        const res = await fetch("{% url 'api_operatore_azione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: idMezzo, azione: azione})
+        });
+        const data = await res.json();
+        
+        if(data.success) {
+            alert("Azione completata con successo!");
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || 'Operazione fallita'));
+        }
+    }
+
+    async function eseguiAzioneOperatoreTesto(azione) {
+        const idMezzo = document.getElementById('gestioneMezzoId').value;
+        if(!idMezzo) {
+            alert("Inserisci un ID Mezzo valido.");
+            return;
+        }
+        await eseguiAzioneOperatore(idMezzo, azione);
+    }
+
+    async function prendiInCarico(idTicket) {
+        if(!confirm("Vuoi prendere in carico il ticket #" + idTicket + "?")) return;
+        
+        const res = await fetch("{% url 'api_operatore_ticket' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_ticket: idTicket, azione: 'prendi_in_carico'})
+        });
+        const data = await res.json();
+        
+        if(data.success) {
+            alert("Ticket preso in carico con successo!");
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || 'Operazione fallita'));
+        }
+    }
+
+    // UC-22: Gestione Chat Operatore
+    let currentOpTicketId = null;
+    let chatOpInterval = null;
+
+    async function apriChatOperatore(idTicket) {
+        currentOpTicketId = idTicket;
+        document.getElementById('chatOpIdTicket').innerText = idTicket;
+        document.getElementById('modalChatOperatore').style.display = 'flex';
+        document.getElementById('chatOpNuovoMessaggio').value = '';
+        
+        await caricaMessaggiChatOperatore();
+        
+        if (chatOpInterval) clearInterval(chatOpInterval);
+        chatOpInterval = setInterval(caricaMessaggiChatOperatore, 5000);
+    }
+
+    function chiudiChatOperatore() {
+        document.getElementById('modalChatOperatore').style.display = 'none';
+        if (chatOpInterval) clearInterval(chatOpInterval);
+        currentOpTicketId = null;
+    }
+
+    async function caricaMessaggiChatOperatore() {
+        if (!currentOpTicketId) return;
+        
+        const res = await fetch(`{% url 'api_chat_assistenza' %}?id_ticket=${currentOpTicketId}`);
+        const data = await res.json();
+        
+        if (data.success) {
+            const historyDiv = document.getElementById('chatOpHistory');
+            historyDiv.innerHTML = ''; 
+            
+            if (data.messaggi.length === 0) {
+                historyDiv.innerHTML = '<p style="text-align:center; color:#94a3b8;">Nessun messaggio.</p>';
+            } else {
+                data.messaggi.forEach(msg => {
+                    const isOperatore = msg.mittente === 'operatore';
+                    const div = document.createElement('div');
+                    div.style.maxWidth = '80%';
+                    div.style.padding = '8px 12px';
+                    div.style.borderRadius = '12px';
+                    div.style.marginBottom = '5px';
+                    div.style.fontSize = '0.95rem';
+                    
+                    if (isOperatore) {
+                        div.style.alignSelf = 'flex-end';
+                        div.style.background = '#dbeafe';
+                        div.style.border = '1px solid #bfdbfe';
+                        div.style.color = '#1e3a8a';
+                    } else {
+                        div.style.alignSelf = 'flex-start';
+                        div.style.background = '#f1f5f9';
+                        div.style.border = '1px solid #e2e8f0';
+                        div.style.color = '#334155';
+                    }
+                    
+                    div.innerHTML = `<strong>${isOperatore ? 'Tu' : 'Utente'}</strong> <span style="font-size:0.75rem; color:#64748b; margin-left:8px;">${msg.timestamp}</span><br><div style="margin-top:4px;">${msg.testo.replace(/\\n/g, '<br>')}</div>`;
+                    historyDiv.appendChild(div);
+                });
+            }
+            
+            historyDiv.scrollTop = historyDiv.scrollHeight;
+            
+            if (data.stato === 'chiuso') {
+                document.getElementById('chatOpInputArea').style.display = 'none';
+                document.getElementById('btnChiudiTicket').style.display = 'none';
+            } else {
+                document.getElementById('chatOpInputArea').style.display = 'flex';
+                document.getElementById('btnChiudiTicket').style.display = 'block';
+            }
+        }
+    }
+
+    async function inviaMessaggioOperatore() {
+        if (!currentOpTicketId) return;
+        const msgInput = document.getElementById('chatOpNuovoMessaggio');
+        const testo = msgInput.value.trim();
+        if (!testo) return;
+        
+        msgInput.value = '';
+        
+        const res = await fetch("{% url 'api_chat_assistenza' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ azione: 'invia_messaggio', id_ticket: currentOpTicketId, testo: testo })
+        });
+        const data = await res.json();
+        if (data.success) await caricaMessaggiChatOperatore();
+        else alert("Errore: " + (data.error || ''));
+    }
+
+    async function chiudiTicketDefinitivamente() {
+        if(!confirm("Vuoi chiudere definitivamente questo ticket?")) return;
+        if (!currentOpTicketId) return;
+        
+        const res = await fetch("{% url 'api_operatore_ticket' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ azione: 'chiudi', id_ticket: currentOpTicketId })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert("Ticket chiuso.");
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || ''));
+        }
+    }
+
+    async function sospiendiUtente(idUtente) {
+        const durata = prompt("Durata sospensione in giorni:", "3");
+        if (!durata) return;
+        const motivazione = prompt("Motivazione:", "Provvedimento disciplinare");
+        if (motivazione === null) return;
+        
+        const res = await fetch("{% url 'api_operatore_sanzione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_utente: idUtente, azione: 'sospendi', durata: parseInt(durata), motivazione: motivazione})
+        });
+        const data = await res.json();
+        if(data.success) { alert("Utente sospeso per " + durata + " giorni."); window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    async function bloccaUtente(idUtente) {
+        if(!confirm("⚠️ Vuoi bloccare DEFINITIVAMENTE l'utente #" + idUtente + "? Questa azione è irreversibile.")) return;
+        const motivazione = prompt("Motivazione:", "Blocco definitivo per violazioni gravi");
+        if (motivazione === null) return;
+        
+        const res = await fetch("{% url 'api_operatore_sanzione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_utente: idUtente, azione: 'blocca', motivazione: motivazione})
+        });
+        const data = await res.json();
+        if(data.success) { alert("Account bloccato definitivamente."); window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    async function mostraPosizione(idCorsa) {
+        const res = await fetch("{% url 'api_operatore_dettaglio_corsa' %}?id_corsa=" + idCorsa);
+        const data = await res.json();
+        
+        if (data.success && data.dettaglio) {
+            const d = data.dettaglio;
+            document.getElementById('mapMezzo').textContent = d.mezzo_tipologia + ' #' + d.mezzo_id;
+            document.getElementById('mapImporto').textContent = '€' + d.importo.toFixed(2);
+            
+            document.getElementById('modalMappa').style.display = 'flex';
+            
+            setTimeout(() => {
+                if (mapCorsa) { mapCorsa.remove(); }
+                mapCorsa = L.map('mapCorsa').setView([d.lat_rilascio || 0, d.lng_rilascio || 0], 16);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                    maxZoom: 19
+                }).addTo(mapCorsa);
+                L.marker([d.lat_rilascio || 0, d.lng_rilascio || 0]).addTo(mapCorsa)
+                    .bindPopup('<b>Posizione rilascio</b><br>' + d.mezzo_tipologia + ' #' + d.mezzo_id).openPopup();
+                setTimeout(() => mapCorsa.invalidateSize(), 50);
+            }, 100);
+        }
+    }
+
+    function chiudiMappa() {
+        document.getElementById('modalMappa').style.display = 'none';
+        if (mapCorsa) { mapCorsa.remove(); mapCorsa = null; }
+    }
+    // ===================================================
+    // UC-21: Configurare Aree Parcheggio e Incentivi
+    // ===================================================
+    async function creaAreaParcheggio() {
+        const nome = document.getElementById('nuovaAreaNome').value.trim();
+        const incentivo = document.getElementById('nuovaAreaIncentivo').value;
+        
+        if (!nome) { alert("Inserisci il nome dell'area."); return; }
+        
+        const res = await fetch("{% url 'api_operatore_area_parcheggio' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                azione: 'crea',
+                nome_zona: nome,
+                incentivo: incentivo ? parseFloat(incentivo) : 0,
+                coordinate_perim: '{"type":"Polygon","coordinates":[]}' // Semplificato per l'UI attuale
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Area di parcheggio "' + nome + '" creata con successo!');
+            window.location.reload();
+        } else {
+            alert("Errore nella creazione dell'area.");
+        }
+    }
+    
+    async function aggiornaIncentivo(idZona) {
+        const incentivo = document.getElementById('incentivo_' + idZona).value;
+        
+        const res = await fetch("{% url 'api_operatore_area_parcheggio' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                azione: 'aggiorna_incentivo',
+                id_zona: idZona,
+                incentivo: incentivo ? parseFloat(incentivo) : 0
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Bonus incentivo aggiornato con successo!');
+        } else {
+            alert("Errore nell'aggiornamento del bonus.");
+        }
+    }
+</script>
+
+<style>
+    .modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center; }
+    .modal-content { background:white; padding:2rem; border-radius:16px; width:90%; max-width:420px; animation: modalIn 0.3s ease; }
+    @keyframes modalIn { from { transform: translateY(20px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+</style>
+{% endblock %}

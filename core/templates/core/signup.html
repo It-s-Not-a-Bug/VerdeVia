@@ -1,0 +1,47 @@
+{% extends "core/base.html" %}
+
+{% block title %}Registrati - VerdeVia{% endblock %}
+
+{% block content %}
+<div class="auth-wrapper">
+    <div class="auth-card glass-panel">
+        <h1 class="brand-title">VerdeVia</h1>
+        <p style="text-align: center; color: #64748b; margin-bottom: 2rem;">Crea il tuo account</p>
+        
+        {% if messages %}
+        <div style="margin-bottom: 1rem;">
+            {% for message in messages %}
+            <div style="padding: 10px; border-radius: 8px; font-size: 0.9rem; text-align: center; {% if message.tags == 'error' %}background: #fee2e2; color: #ef4444;{% else %}background: #d1fae5; color: #10b981;{% endif %}">
+                {{ message }}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        
+        <form method="POST" action="{% url 'signup' %}">
+            {% csrf_token %}
+            <div class="input-group">
+                <input type="email" name="email" placeholder="Indirizzo e-mail" required>
+            </div>
+            
+            <div class="input-group" style="display: flex; gap: 10px;">
+                <input type="text" name="nome" placeholder="Nome" required style="flex: 1;">
+                <input type="text" name="cognome" placeholder="Cognome" required style="flex: 1;">
+            </div>
+            
+            <div class="input-group">
+                <input type="password" name="password" placeholder="Password" required>
+            </div>
+            
+            <div class="input-group">
+                <input type="date" name="data_nascita" placeholder="Data di nascita" required>
+            </div>
+            
+            <button type="submit" class="btn-primary">Registrati</button>
+        </form>
+        
+        <a href="{% url 'login' %}" class="link-secondary">Hai già un account? <strong>Accedi</strong></a>
+        <p style="text-align: center; font-size: 0.75rem; color: #94a3b8; margin-top: 1rem;">Cliccando su Registrati, accetti i nostri Termini e Privacy</p>
+    </div>
+</div>
+{% endblock %}

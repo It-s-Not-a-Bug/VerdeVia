@@ -1,0 +1,30 @@
+Istruzioni per l'installazione e l'avvio del progetto "VerdeVia"
+
+Prerequisiti:
+- Assicurarsi di avere installato Python (spuntando la casella "Add Python to PATH" durante l'installazione).
+
+=======================================================
+METODO 1: Avvio rapido tramite script (Consigliato su Windows)
+=======================================================
+1. Aprire la cartella del progetto.
+2. Fare doppio clic sul file `Avvia_VerdeVia.bat`.
+3. Lo script creerà automaticamente un ambiente virtuale, installerà le librerie necessarie (elencate in requirements.txt), applicherà le migrazioni del database e avvierà il server locale.
+4. Al termine, il sito sarà accessibile all'indirizzo mostrato nel terminale (solitamente http://127.0.0.1:8000/).
+5. Per fermare il server, premere CTRL+C nel terminale.
+
+=======================================================
+METODO 2: Installazione e Avvio manuale (Per Mac/Linux o in alternativa)
+=======================================================
+1. Aprire il terminale (o Prompt dei comandi) nella cartella del progetto.
+2. Creare un ambiente virtuale:
+   python -m venv venv
+3. Attivare l'ambiente virtuale:
+   - Windows: venv\Scripts\activate
+   - Mac/Linux: source venv/bin/activate
+4. Installare le librerie necessarie:
+   pip install -r requirements.txt
+5. Applicare le migrazioni del database:
+   python manage.py migrate
+6. Avviare il server:
+   python manage.py runserver
+7. Aprire il browser e collegarsi all'indirizzo http://127.0.0.1:8000/

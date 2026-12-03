@@ -1,0 +1,428 @@
+{% extends "core/base.html" %}
+
+{% block title %}Pannello Amministrazione - VerdeVia{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrapper" style="padding:0;">
+    <header class="dashboard-header" style="justify-content: space-between; margin-bottom: 0; padding: 1rem 1.5rem;">
+        <div>
+            <h1 style="font-size: 1.5rem;">Pannello Amministrazione</h1>
+            <p style="color: #64748b; font-size: 0.9rem;">Comune di Bari — Monitoraggio VerdeVia</p>
+        </div>
+        <a href="{% url 'logout' %}" style="color: #ef4444; font-size: 0.9rem; font-weight: 500; text-decoration: none;">Esci</a>
+    </header>
+
+    <div style="padding: 0 1.5rem 2rem;">
+        <!-- KPI Cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 2rem;">
+            <div class="stat-card" style="border-left: 4px solid var(--color-primary); background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value">{{ infrazioni_oggi }}</div>
+                <div class="stat-label">Infrazioni Oggi</div>
+            </div>
+            <div class="stat-card" style="border-left: 4px solid #f59e0b; background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value" style="color: #f59e0b;">{{ infrazioni_non_lette }}</div>
+                <div class="stat-label">Nuove Notifiche</div>
+            </div>
+            <div class="stat-card" style="border-left: 4px solid #ef4444; background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value">{{ utenti_sospesi }}</div>
+                <div class="stat-label">Utenti Sospesi</div>
+            </div>
+            <div class="stat-card" style="border-left: 4px solid #10b981; background:white; border-radius:12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
+                <div class="stat-value">{{ zone_attive }}</div>
+                <div class="stat-label">Zone Attive</div>
+            </div>
+        </div>
+
+        <!-- SEZIONE: Zone Urbane Configurate -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2 style="font-size: 1.2rem;">📍 Zone Urbane Configurate</h2>
+            <button onclick="apriModaleZona()" style="padding: 8px 16px; background: var(--color-primary); color: white; border: none; border-radius: 8px; font-weight: bold; cursor:pointer;">+ Nuova Zona</button>
+        </div>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if zone_configurate %}
+                {% for zona in zone_configurate %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">{{ zona.nome_zona }}</div>
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            Tipo: {{ zona.get_tipo_restrizione_display }} •
+                            Densità max: {{ zona.limite_densita|default:"N/A" }} •
+                            Vel. max: {% if zona.limite_velocita %}{{ zona.limite_velocita }} km/h{% else %}N/A{% endif %}
+                            {% if zona.incentivo_offerto %} • Bonus: €{{ zona.incentivo_offerto }}{% endif %}
+                        </div>
+                        <div style="font-size: 0.8rem; color: #94a3b8;">
+                            {% if zona.data_inizio %}Dal {{ zona.data_inizio|date:"d/m/Y" }}{% endif %}
+                            {% if zona.data_fine %}al {{ zona.data_fine|date:"d/m/Y" }}{% endif %}
+                            • {% if zona.is_attiva %}<span style="color:#10b981;">●</span> Attiva{% else %}<span style="color:#ef4444;">●</span> Disattiva{% endif %}
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button onclick='modificaZona({{ zona.id_zona }}, `{{ zona.nome_zona|escapejs }}`, `{{ zona.tipo_restrizione|escapejs }}`, {{ zona.limite_densita|default:"null" }}, {{ zona.limite_velocita|default:"null" }}, `{% if zona.data_inizio %}{{ zona.data_inizio|date:"Y-m-d" }}{% endif %}`, `{% if zona.data_fine %}{{ zona.data_fine|date:"Y-m-d" }}{% endif %}`, {{ zona.incentivo_offerto|default:"null" }}, `{{ zona.coordinate_perim|escapejs }}`, {{ zona.obbligo_termine_corsa|yesno:"true,false" }})' style="padding: 6px 12px; font-size: 0.85rem; background: #e0f2fe; color: #0284c7; border: none; border-radius: 6px; cursor:pointer;">Modifica</button>
+                        <button onclick="eliminaZona({{ zona.id_zona }})" style="padding: 6px 12px; font-size: 0.85rem; background: #fee2e2; color: #dc2626; border: none; border-radius: 6px; cursor:pointer;">Elimina</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessuna zona urbana configurata.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Gestione Utenti (Avvisa/Sospendi) -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">👤 Gestione Utenti — Sanzioni</h2>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if utenti_lista %}
+                {% for u in utenti_lista %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-weight: bold;">{{ u.nome }} {{ u.cognome }} <span style="color:#94a3b8; font-weight:400;">#{{ u.id_utente }}</span></div>
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            {{ u.email }} • Stato:
+                            {% if u.stato_account == 'attivo' %}<span style="color:#10b981; font-weight:600;">Attivo</span>
+                            {% elif u.stato_account == 'sospeso' %}<span style="color:#f59e0b; font-weight:600;">Sospeso</span>
+                            {% elif u.stato_account == 'bloccato' %}<span style="color:#ef4444; font-weight:600;">Bloccato</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button onclick="applicaSanzione({{ u.id_utente }}, 'avvisa')" style="padding: 6px 12px; font-size: 0.85rem; background: #fef3c7; color: #92400e; border: none; border-radius: 6px; cursor:pointer; font-weight:500;">⚠️ Avvisa</button>
+                        <button onclick="applicaSanzione({{ u.id_utente }}, 'sospendi')" style="padding: 6px 12px; font-size: 0.85rem; background: #ef4444; color: white; border: none; border-radius: 6px; cursor:pointer; font-weight:500;">🚫 Sospendi</button>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessun utente registrato.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Infrazioni Recenti (IF-AP.05) -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2 style="font-size: 1.2rem;">🚨 Infrazioni Recenti</h2>
+            <div style="display:flex; gap:10px;">
+                <button onclick="simulaControlloFlotta()" style="padding: 8px 16px; background: #3b82f6; color: white; border: none; border-radius: 8px; font-weight: bold; cursor:pointer;">Simula Controllo GPS Flotta</button>
+                {% if infrazioni_non_lette > 0 %}
+                <button onclick="segnaNotificheLette()" style="padding: 8px 16px; background: #fef3c7; color: #92400e; border: none; border-radius: 8px; font-weight: bold; cursor:pointer;">Segna tutte come lette</button>
+                {% endif %}
+            </div>
+        </div>
+        <div style="background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            {% if infrazioni_recenti %}
+                {% for infrazione in infrazioni_recenti %}
+                <div style="padding: 15px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; {% if not infrazione.notificata %}background-color: #fffbeb;{% endif %}">
+                    <div>
+                        <div style="font-weight: bold;">
+                            Infrazione #{{ infrazione.id_infrazione }}
+                            {% if not infrazione.notificata %}
+                            <span style="margin-left:8px; padding:2px 8px; background:#ef4444; color:white; font-size:0.7rem; border-radius:12px; text-transform:uppercase;">Nuova</span>
+                            {% endif %}
+                        </div>
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            Mezzo #{{ infrazione.id_mezzo.id_mezzo }} ({{ infrazione.id_mezzo.get_tipologia_display }}) •
+                            Zona #{{ infrazione.id_zona.id_zona }} ({{ infrazione.id_zona.nome_zona }}) •
+                            Permanenza: {{ infrazione.tempo_permanenza }} min
+                        </div>
+                    </div>
+                    {% if not infrazione.notificata %}
+                    <button onclick="segnaNotificheLette({{ infrazione.id_infrazione }})" style="padding: 6px 12px; font-size: 0.85rem; background: transparent; border: 1px solid #94a3b8; color: #64748b; border-radius: 6px; cursor:pointer;">Letta</button>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            {% else %}
+                <div style="padding: 20px; text-align: center; color: #94a3b8;">Nessuna infrazione registrata.</div>
+            {% endif %}
+        </div>
+
+        <!-- SEZIONE: Report Mensile -->
+        <h2 style="font-size: 1.2rem; margin-bottom: 1rem;">📊 Report Mensile Mobilità</h2>
+        <div style="background: white; border-radius: 16px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 2rem;">
+            <div style="display: flex; gap: 10px; margin-bottom: 1rem; flex-wrap:wrap;">
+                <select id="reportMese" style="padding:8px; border-radius:8px; border:1px solid #cbd5e1;">
+                    <option value="1">Gennaio</option><option value="2">Febbraio</option><option value="3">Marzo</option>
+                    <option value="4">Aprile</option><option value="5">Maggio</option><option value="6">Giugno</option>
+                    <option value="7" selected>Luglio</option><option value="8">Agosto</option><option value="9">Settembre</option>
+                    <option value="10">Ottobre</option><option value="11">Novembre</option><option value="12">Dicembre</option>
+                </select>
+                <select id="reportAnno" style="padding:8px; border-radius:8px; border:1px solid #cbd5e1;">
+                    <option value="2025">2025</option><option value="2026" selected>2026</option>
+                </select>
+                <select id="reportZona" style="padding:8px; border-radius:8px; border:1px solid #cbd5e1;">
+                    <option value="">Tutte le zone</option>
+                    {% for zona in zone_configurate %}
+                        <option value="{{ zona.id_zona }}">{{ zona.nome_zona }} ({{ zona.get_tipo_restrizione_display }})</option>
+                    {% endfor %}
+                </select>
+                <button onclick="generaReport()" style="padding: 8px 16px; background: #3b82f6; color: white; border: none; border-radius: 8px; font-weight: bold; cursor:pointer;">Genera Report</button>
+            </div>
+            <div id="reportRisultato" style="display:none;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 15px; margin-bottom: 1rem;">
+                    <div style="text-align:center; padding:1rem; background:#f0fdf4; border-radius:12px;">
+                        <div style="font-size:1.8rem; font-weight:700; color:#10b981;" id="reportCorseTotali">0</div>
+                        <div style="font-size:0.85rem; color:#64748b;">Corse Totali</div>
+                    </div>
+                    <div style="text-align:center; padding:1rem; background:#eff6ff; border-radius:12px;">
+                        <div style="font-size:1.8rem; font-weight:700; color:#3b82f6;" id="reportImportoTotale">€0</div>
+                        <div style="font-size:0.85rem; color:#64748b;">Ricavo Totale</div>
+                    </div>
+                </div>
+                <div id="reportPerTipo" style="background:#f8fafc; padding:1rem; border-radius:12px;">
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Nuova Zona -->
+<div id="modalZona" class="modal-overlay">
+    <div class="modal-content" style="max-height:85vh; overflow-y:auto;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">📍 Nuova Zona Urbana</h2>
+        
+        <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Nome Zona</label>
+        <input type="text" id="zonaNome" placeholder="Es. Piazza Moro" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+        
+        <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Tipo di Restrizione</label>
+        <select id="zonaRestrizione" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;" onchange="aggiornaFormZona()">
+            <option value="ztl">ZTL (Zona a Traffico Limitato)</option>
+            <option value="cantiere">Cantiere (Lavori Urbani)</option>
+            <option value="zona_sensibile">Zona Sensibile</option>
+            <option value="area_parcheggio">Area di Parcheggio</option>
+        </select>
+
+        <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Limite Densità (max mezzi)</label>
+        <input type="number" id="zonaDensita" value="5" min="1" max="100" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+
+        <div style="display:flex; gap:10px; margin-bottom:1rem;">
+            <div style="flex:1;">
+                <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Latitudine (Centro)</label>
+                <input type="number" step="0.000001" id="zonaLat" value="41.1171" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            </div>
+            <div style="flex:1;">
+                <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Longitudine (Centro)</label>
+                <input type="number" step="0.000001" id="zonaLon" value="16.8719" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            </div>
+            <div style="flex:1;">
+                <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Raggio (km)</label>
+                <input type="number" step="0.1" id="zonaRaggio" value="0.5" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            </div>
+        </div>
+
+        <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Limite Velocità (km/h)</label>
+        <input type="number" id="zonaVelocita" value="" min="1" max="50" placeholder="Opzionale" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+
+        <div style="display:flex; gap:10px; margin-bottom:1rem;">
+            <div style="flex:1;">
+                <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Data Inizio</label>
+                <input type="date" id="zonaDataInizio" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            </div>
+            <div style="flex:1;">
+                <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Data Fine</label>
+                <input type="date" id="zonaDataFine" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            </div>
+        </div>
+
+        <div id="campoIncentivo" style="display:none; background: #f8fafc; padding: 15px; border-radius: 8px; margin-bottom: 1rem; border: 1px solid #e2e8f0;">
+            <label style="display:flex; align-items:center; margin-bottom:0.75rem; font-weight:600; cursor:pointer;">
+                <input type="checkbox" id="zonaObbligoParcheggio" style="margin-right: 8px; width:18px; height:18px;">
+                Fine Corsa Obbligatoria (Vieta parcheggio fuori da quest'area)
+            </label>
+            <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Incentivo Parcheggio (€)</label>
+            <input type="number" id="zonaIncentivo" value="0.50" min="0" step="0.10" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
+            <p style="font-size:0.8rem; color:#64748b; margin-top:6px;">Sconto applicato agli utenti che parcheggiano in quest'area.</p>
+        </div>
+        
+        <div style="display:flex; gap:10px;">
+            <button onclick="chiudiModaleZona()" style="flex:1; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Annulla</button>
+            <button onclick="inviaNuovaZona()" style="flex:1; padding:10px; background:var(--color-primary); color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Crea Zona</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let editingZonaId = null;
+
+    function apriModaleZona() { 
+        editingZonaId = null;
+        document.getElementById('zonaNome').value = '';
+        document.getElementById('zonaRestrizione').value = 'ztl';
+        document.getElementById('zonaDensita').value = '5';
+        document.getElementById('zonaVelocita').value = '';
+        document.getElementById('zonaDataInizio').value = '';
+        document.getElementById('zonaDataFine').value = '';
+        document.getElementById('zonaLat').value = '41.1171';
+        document.getElementById('zonaLon').value = '16.8719';
+        document.getElementById('zonaRaggio').value = '0.5';
+        document.getElementById('zonaObbligoParcheggio').checked = false;
+        document.getElementById('zonaIncentivo').value = '0.50';
+        aggiornaFormZona();
+        document.getElementById('modalZona').style.display = 'flex'; 
+    }
+    
+    function modificaZona(id, nome, tipo, densita, velocita, inizio, fine, incentivo, coordsStr, obbligo) {
+        editingZonaId = id;
+        document.getElementById('zonaNome').value = nome || '';
+        document.getElementById('zonaRestrizione').value = tipo || 'ztl';
+        document.getElementById('zonaDensita').value = densita || '5';
+        document.getElementById('zonaVelocita').value = velocita || '';
+        document.getElementById('zonaDataInizio').value = inizio || '';
+        document.getElementById('zonaDataFine').value = fine || '';
+        document.getElementById('zonaObbligoParcheggio').checked = !!obbligo;
+        document.getElementById('zonaIncentivo').value = incentivo || '0.50';
+        try {
+            const coords = JSON.parse(coordsStr);
+            if (coords && coords.center) {
+                document.getElementById('zonaLat').value = coords.center.lat || '41.1171';
+                document.getElementById('zonaLon').value = coords.center.lon || '16.8719';
+                document.getElementById('zonaRaggio').value = coords.radius || '0.5';
+            }
+        } catch(e) {}
+        aggiornaFormZona();
+        document.getElementById('modalZona').style.display = 'flex';
+    }
+
+    function chiudiModaleZona() { document.getElementById('modalZona').style.display = 'none'; }
+
+    function aggiornaFormZona() {
+        const tipo = document.getElementById('zonaRestrizione').value;
+        document.getElementById('campoIncentivo').style.display = tipo === 'area_parcheggio' ? 'block' : 'none';
+    }
+
+    async function inviaNuovaZona() {
+        const nome = document.getElementById('zonaNome').value || 'Zona senza nome';
+        const restrizione = document.getElementById('zonaRestrizione').value;
+        const densita = document.getElementById('zonaDensita').value;
+        const velocita = document.getElementById('zonaVelocita').value;
+        const dataInizio = document.getElementById('zonaDataInizio').value || null;
+        const dataFine = document.getElementById('zonaDataFine').value || null;
+        const incentivo = document.getElementById('zonaIncentivo') ? document.getElementById('zonaIncentivo').value : null;
+        const obbligoParcheggio = document.getElementById('zonaObbligoParcheggio') ? document.getElementById('zonaObbligoParcheggio').checked : false;
+        
+        const lat = document.getElementById('zonaLat').value;
+        const lon = document.getElementById('zonaLon').value;
+        const radius = document.getElementById('zonaRaggio').value;
+        const coords = JSON.stringify({
+            "type": "Circle",
+            "center": {"lat": parseFloat(lat), "lon": parseFloat(lon)},
+            "radius": parseFloat(radius)
+        });
+
+        const res = await fetch("{% url 'api_admin_zona' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                id_zona: editingZonaId,
+                nome_zona: nome,
+                tipo_restrizione: restrizione, 
+                limite_densita: densita ? parseInt(densita) : null,
+                limite_velocita: velocita ? parseInt(velocita) : null,
+                data_inizio: dataInizio,
+                data_fine: dataFine,
+                coordinate_perim: coords,
+                incentivo_offerto: restrizione === 'area_parcheggio' && incentivo ? parseFloat(incentivo) : null,
+                obbligo_termine_corsa: restrizione === 'area_parcheggio' ? obbligoParcheggio : false
+            })
+        });
+        const data = await res.json();
+        
+        if(data.success) {
+            alert(editingZonaId ? "Zona aggiornata con successo!" : "Nuova Zona Urbana creata con successo!");
+            chiudiModaleZona();
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || 'Operazione fallita'));
+        }
+    }
+
+    async function eliminaZona(idZona) {
+        if(!confirm("Vuoi eliminare la zona #" + idZona + "?")) return;
+        const res = await fetch("{% url 'api_admin_elimina_zona' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_zona: idZona})
+        });
+        const data = await res.json();
+        if(data.success) { window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    async function simulaControlloFlotta() {
+        if(!confirm("Avviare la scansione GPS di tutti i mezzi in uso per rilevare infrazioni?")) return;
+        
+        const res = await fetch("{% url 'api_admin_simula_infrazioni' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if(data.success) {
+            alert("Scansione completata. Infrazioni rilevate: " + data.infrazioni_generate);
+            if (data.infrazioni_generate > 0) window.location.reload();
+        } else {
+            alert("Errore durante la scansione: " + (data.error || "Operazione non autorizzata (forse hai perso la sessione di amministratore loggandoti come utente in un'altra scheda?)"));
+        }
+    }
+
+    async function applicaSanzione(idUtente, azione) {
+        const msg = azione === 'avvisa' 
+            ? `Vuoi inviare un avviso all'utente #${idUtente}?`
+            : `Vuoi sospendere l'utente #${idUtente} per 3 giorni?`;
+        if(!confirm(msg)) return;
+        
+        const res = await fetch("{% url 'api_admin_sanzione' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_utente: idUtente, azione: azione})
+        });
+        const data = await res.json();
+        
+        if(data.success) {
+            const msgOk = azione === 'avvisa' ? 'Avviso registrato!' : 'Utente sospeso con successo!';
+            alert(msgOk);
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || 'Operazione fallita'));
+        }
+    }
+
+    async function generaReport() {
+        const mese = document.getElementById('reportMese').value;
+        const anno = document.getElementById('reportAnno').value;
+        const zona = document.getElementById('reportZona').value;
+        
+        const res = await fetch("{% url 'api_admin_report' %}?mese=" + mese + "&anno=" + anno + "&zona=" + zona);
+        const data = await res.json();
+        
+        if (data.success) {
+            let html = '';
+            for(const [tipo, row] of Object.entries(data.report.dettaglio_tipo)) {
+                html += `
+                    <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #e2e8f0;">
+                        <span style="text-transform:capitalize; font-weight:600;">${tipo.replace('_',' ')}</span>
+                        <span>${row.corse} corse • €${row.ricavo}</span>
+                    </div>
+                `;
+            }
+            document.getElementById('reportPerTipo').innerHTML = html;
+            document.getElementById('reportCorseTotali').textContent = data.report.corse_totali;
+            document.getElementById('reportImportoTotale').textContent = '€' + data.report.importo_totale;
+            document.getElementById('reportRisultato').style.display = 'block';
+        } else {
+            alert("Nessun dato per il periodo selezionato.");
+        }
+    }
+    
+    async function segnaNotificheLette(idInfrazione = null) {
+        const body = idInfrazione ? { id_infrazione: idInfrazione } : {};
+        const res = await fetch("{% url 'api_notifica_infrazione_letta' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if(data.success) { window.location.reload(); }
+    }
+</script>
+
+<style>
+    .modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center; }
+    .modal-content { background:white; padding:2rem; border-radius:16px; width:90%; max-width:420px; animation: modalIn 0.3s ease; }
+    @keyframes modalIn { from { transform: translateY(20px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+</style>
+{% endblock %}

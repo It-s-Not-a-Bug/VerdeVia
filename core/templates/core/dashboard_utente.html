@@ -1,0 +1,1068 @@
+{% extends "core/base.html" %}
+
+{% block title %}Dashboard - VerdeVia{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrapper">
+    <header class="dashboard-header">
+        <div>
+            <h1>Trova un mezzo</h1>
+            <div class="user-location">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                Via Roma, Bari
+            </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+            <button onclick="apriPannelloProfilo()" style="background:none; border:none; cursor:pointer; font-size:1.2rem;" title="Profilo e Pagamenti">⚙️</button>
+            <a href="{% url 'logout' %}" style="color: #ef4444; font-size: 0.9rem; text-decoration: none; font-weight: 500;">Esci ({{ utente.nome }})</a>
+        </div>
+    </header>
+    
+    <!-- Filtri e Ricerca sovrapposti alla mappa -->
+    <div style="position: absolute; top: 80px; left: 1rem; right: 1rem; z-index: 1000;">
+        <input type="text" id="searchInput" oninput="filtraMezzi()" placeholder="Ricerca per ID o tipologia..." style="width: 100%; padding: 12px; border-radius: 12px; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+        
+        <div style="background: white; padding: 10px 12px; border-radius: 12px; margin-top: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <label for="radiusInput" style="font-size: 0.9rem; font-weight: 600; color: #1e293b;">Raggio di ricerca</label>
+                <span id="radiusValue" style="font-size: 0.9rem; font-weight: 600; color: var(--color-primary);">2 km</span>
+            </div>
+            <input type="range" id="radiusInput" min="0.5" max="10" step="0.5" value="2" oninput="aggiornaRaggio(this.value)" style="width: 100%;">
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 10px; overflow-x: auto;" id="filterButtons">
+            <button class="badge active" onclick="setFiltro('tutti', this)" style="border: none; padding: 8px 16px;">Tutti</button>
+            <button class="badge" onclick="setFiltro('monopattino', this)" style="border: none; background: white; padding: 8px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">Monopattini</button>
+            <button class="badge" onclick="setFiltro('bicicletta_elettrica', this)" style="border: none; background: white; padding: 8px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">Bici Elettriche</button>
+            <button class="badge" onclick="setFiltro('scooter', this)" style="border: none; background: white; padding: 8px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">Scooter</button>
+        </div>
+    </div>
+
+    <!-- Area Mappa -->
+    <div id="map" class="map-container"></div>
+    
+    <!-- Lista Mezzi / Corsa Attiva -->
+    <div class="vehicle-list">
+        {% if corsa_attiva %}
+            <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; padding: 1.5rem; border-radius: 16px; margin-bottom: 1rem;">
+                <h3 style="margin-bottom: 0.5rem;">Corsa Attiva (#{{ corsa_attiva.id_corsa }})</h3>
+                <p style="font-size: 0.9rem; margin-bottom: 0.5rem; opacity: 0.9;">Mezzo: {{ corsa_attiva.id_mezzo.get_tipologia_display }} #{{ corsa_attiva.id_mezzo.id_mezzo }}</p>
+                <p style="font-size: 0.9rem; margin-bottom: 1rem; opacity: 0.9;">Tariffa: €{{ corsa_attiva.tariffa_applicata }}/min</p>
+                
+                <div style="background: rgba(255,255,255,0.2); padding: 10px; border-radius: 8px; margin-bottom: 1rem;">
+                    <label style="font-size: 0.8rem; font-weight: bold; margin-bottom: 4px; display: block;">📍 Simula Spostamento (Solo per Test)</label>
+                    <input type="text" id="simulaGpsDestinazione" placeholder="Es. 41.1171,16.8719" style="width: 100%; padding: 8px; border-radius: 4px; border: none; font-size: 0.85rem;">
+                    <p style="font-size: 0.75rem; margin-top: 4px; opacity: 0.8;">Inserisci lat,lon se vuoi parcheggiare il mezzo in un'altra zona senza muoverti fisicamente. Lascia vuoto per usare il GPS attuale.</p>
+                </div>
+
+                <div style="display: flex; gap: 10px;">
+                    <button onclick="terminaCorsa({{ corsa_attiva.id_corsa }})" style="flex: 1; padding: 10px; background: white; color: #059669; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">🏁 Termina Corsa</button>
+                </div>
+            </div>
+            
+            <button onclick="apriModaleGuasto()" style="width: 100%; padding: 12px; border: 1px solid #ef4444; color: #ef4444; background: transparent; border-radius: 8px; font-weight: bold; margin-top: 0.5rem; cursor: pointer;">⚠️ Segnala Guasto al Mezzo</button>
+            
+            <button onclick="apriNuovoTicket()" style="width: 100%; padding: 12px; border: 1px solid #3b82f6; color: #3b82f6; background: transparent; border-radius: 8px; font-weight: bold; margin-top: 0.5rem; cursor: pointer;">💬 Assistenza Clienti</button>
+            
+        {% elif prenotazione_attiva %}
+            <div style="background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; padding: 1.5rem; border-radius: 16px; margin-bottom: 1rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                    <h3 style="margin: 0;">Mezzo Prenotato</h3>
+                    <div style="background: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: bold;">
+                        #{{ prenotazione_attiva.id_mezzo.id_mezzo }}
+                    </div>
+                </div>
+                <p style="font-size: 0.9rem; margin-bottom: 1.5rem; opacity: 0.9;">Il mezzo è riservato per te. Raggiungilo e sbloccalo per iniziare la corsa.</p>
+                
+                <div style="display: flex; gap: 10px;">
+                    <button onclick="sbloccaMezzo({{ prenotazione_attiva.id_mezzo.id_mezzo }})" style="flex: 1; padding: 12px; background: white; color: #2563eb; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px;">
+                        🔓 Sblocca Corsa
+                    </button>
+                </div>
+            </div>
+            
+        {% else %}
+            <h3 id="countMezzi" style="margin-bottom: 1rem; font-size: 1rem; color: #64748b;">{{ mezzi|length }} mezzi nelle vicinanze</h3>
+            
+            <div id="alertNoMezzi" style="display: none; background: #fffbeb; color: #b45309; padding: 1rem; border-radius: 12px; margin-bottom: 1rem; border: 1px solid #fde68a; text-align: center;">
+                <strong>Nessun mezzo trovato.</strong><br>Prova ad ampliare il raggio di ricerca o a modificare i filtri.
+            </div>
+
+            {% for mezzo in mezzi %}
+            <div class="vehicle-card" data-tipologia="{{ mezzo.tipologia }}" data-id="{{ mezzo.id_mezzo }}" data-lat="{{ mezzo.latitudine|stringformat:"f" }}" data-lon="{{ mezzo.longitudine|stringformat:"f" }}" style="flex-wrap: wrap;">
+                <div style="display: flex; width: 100%; align-items: center;">
+                    <div class="vehicle-icon">
+                        {% if mezzo.tipologia == 'monopattino' %}🛴
+                        {% elif mezzo.tipologia == 'bicicletta_elettrica' %}🚲
+                        {% else %}🛵{% endif %}
+                    </div>
+                    <div class="vehicle-info">
+                        <div class="vehicle-title">
+                            {{ mezzo.get_tipologia_display }} <span style="color: #94a3b8; font-weight: 400;">#{{ mezzo.id_mezzo }}</span>
+                        </div>
+                        <div class="vehicle-meta">
+                            🔋 {{ mezzo.livello_carica }}% • 📍 a <span class="dist-label" data-lat="{{ mezzo.latitudine }}" data-lon="{{ mezzo.longitudine }}">--</span> da te
+                        </div>
+                    </div>
+                    <div class="vehicle-price" style="margin-left: auto;">
+                        {% if mezzo.tipologia == 'monopattino' %}€0.15{% elif mezzo.tipologia == 'bicicletta_elettrica' %}€0.12{% else %}€0.25{% endif %}/min
+                    </div>
+                </div>
+                
+                <!-- UC-05/UC-06: Destinazione per stima costo e percorso -->
+                <div style="width: 100%; margin-top: 0.75rem;">
+                    <div style="display: flex; gap: 6px;">
+                        <input type="text" class="dest-input" id="dest_{{ mezzo.id_mezzo }}" placeholder="Destinazione (lat,lon) es: 41.12,16.87" style="flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
+                    </div>
+                </div>
+                
+                <div style="width: 100%; display: flex; gap: 8px; margin-top: 0.5rem; flex-wrap: wrap;">
+                    <button onclick="mostraDettaglioMezzo({{ mezzo.id_mezzo }})" style="flex: 1; padding: 8px; background: #f1f5f9; color: #1e293b; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.8rem;">📋 Dettaglio</button>
+                    <button onclick="stimaCostoPreCorsa({{ mezzo.id_mezzo }})" style="flex: 1; padding: 8px; background: #fef3c7; color: #92400e; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.8rem;">💰 Stima Costo</button>
+                    <button onclick="calcolaPercorso({{ mezzo.id_mezzo }})" style="flex: 1; padding: 8px; background: #e0e7ff; color: #3730a3; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.8rem;">🗺️ Percorso</button>
+                </div>
+                <div style="width: 100%; display: flex; gap: 8px; margin-top: 0.5rem;">
+                    <button onclick="prenotaMezzo({{ mezzo.id_mezzo }})" style="flex: 1; padding: 8px; background: #e0f2fe; color: #0369a1; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">Prenota</button>
+                </div>
+            </div>
+            {% endfor %}
+            
+            {% if not mezzi %}
+            <div style="text-align: center; padding: 2rem; color: #94a3b8;">
+                Nessun mezzo disponibile al momento.
+            </div>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>
+
+<!-- Modal Segnalazione Guasto -->
+<div id="modalGuasto" class="modal-overlay">
+    <div class="modal-content">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">⚠️ Segnala Guasto</h2>
+        {% if corsa_attiva %}
+            <input type="hidden" id="guastoIdMezzo" value="{{ corsa_attiva.id_mezzo.id_mezzo }}">
+            <p style="margin-bottom:1rem; font-size:0.9rem; color:#64748b;">Mezzo: {{ corsa_attiva.id_mezzo.get_tipologia_display }} #{{ corsa_attiva.id_mezzo.id_mezzo }}</p>
+        {% endif %}
+        <label style="display:block; margin-bottom:0.5rem; font-weight:600;">Seleziona Problema</label>
+        <select id="guastoProblema" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+            <option value="freni_guasti">Freni Guasti</option>
+            <option value="motore_non_risponde">Motore non risponde</option>
+            <option value="batteria_scarica">Batteria scarica</option>
+            <option value="danni_strutturali">Danni Strutturali</option>
+            <option value="altro">Altro</option>
+        </select>
+        <div style="display:flex; gap:10px;">
+            <button onclick="chiudiModaleGuasto()" style="flex:1; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Annulla</button>
+            <button onclick="inviaSegnalazioneGuasto()" style="flex:1; padding:10px; background:#ef4444; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Invia Segnalazione</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Riepilogo Corsa -->
+<div id="modalRiepilogo" class="modal-overlay">
+    <div class="modal-content">
+        <div style="text-align:center; margin-bottom:1.5rem;">
+            <div style="font-size:3rem; margin-bottom:0.5rem;">🏁</div>
+            <h2 style="font-size:1.3rem; margin-bottom:0.25rem;">Corsa Terminata</h2>
+            <p style="color:#64748b; font-size:0.9rem;">Riepilogo del tuo viaggio</p>
+        </div>
+        <div style="background:#f8fafc; border-radius:12px; padding:1.25rem; margin-bottom:1.5rem;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Durata</span>
+                <span style="font-weight:600;" id="riepilogoDurata">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Tariffa applicata</span>
+                <span style="font-weight:600;" id="riepilogoTariffa">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Soste effettuate</span>
+                <span style="font-weight:600;" id="riepilogoSoste">--</span>
+            </div>
+            <div id="riepilogoScontoContainer" style="display:none; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#10b981;">Incentivo Parcheggio</span>
+                <span style="font-weight:600; color:#10b981;" id="riepilogoSconto">--</span>
+            </div>
+            <hr style="border:none; border-top:1px solid #e2e8f0; margin:0.75rem 0;">
+            <div style="display:flex; justify-content:space-between;">
+                <span style="font-weight:700; font-size:1.1rem;">Totale addebitato</span>
+                <span style="font-weight:700; font-size:1.1rem; color:var(--color-primary);" id="riepilogoTotale">--</span>
+            </div>
+        </div>
+        <button onclick="chiudiRiepilogo()" style="width:100%; padding:12px; background:var(--color-primary); color:white; border:none; border-radius:8px; font-weight:600; cursor:pointer;">Chiudi</button>
+    </div>
+</div>
+
+<!-- Modal Dettaglio Mezzo -->
+<div id="modalDettaglio" class="modal-overlay">
+    <div class="modal-content">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">📋 Dettaglio Mezzo</h2>
+        <div id="avvisoDettaglioParziale"></div>
+        <div style="background:#f8fafc; border-radius:12px; padding:1.25rem; margin-bottom:1.5rem;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Tipologia</span>
+                <span style="font-weight:600;" id="dettaglioTipologia">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Batteria</span>
+                <span style="font-weight:600;" id="dettaglioBatteria">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Autonomia stimata</span>
+                <span style="font-weight:600;" id="dettaglioAutonomia">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Livello usura</span>
+                <span style="font-weight:600;" id="dettaglioUsura">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between;">
+                <span style="color:#64748b;">Stato</span>
+                <span style="font-weight:600;" id="dettaglioStato">--</span>
+            </div>
+        </div>
+        <div style="display:flex; gap:10px;">
+            <button onclick="chiudiDettaglio()" style="flex:1; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Chiudi</button>
+            <button id="btnPrenotaDaDettaglio" onclick="" style="flex:1; padding:10px; background:var(--color-primary); color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Prenota</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Profilo -->
+<div id="modalProfilo" class="modal-overlay">
+    <div class="modal-content" style="max-height:80vh; overflow-y:auto;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">⚙️ Profilo e Impostazioni</h2>
+        
+        <h3 style="font-size:1rem; margin-bottom:0.75rem; color:#64748b;">💳 Metodi di Pagamento</h3>
+        <div id="listaMetodiPagamento" style="margin-bottom:1rem;">
+            {% for mp in metodi_pagamento %}
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; background:#f8fafc; border-radius:8px; margin-bottom:8px;">
+                <div>
+                    <span style="font-weight:600;">{{ mp.get_tipo_display }}</span>
+                    {% if mp.is_predefinito %}<span style="color:var(--color-primary); font-size:0.8rem; margin-left:4px;">★ Predefinito</span>{% endif %}
+                </div>
+                <div style="display:flex; gap:6px;">
+                    {% if not mp.is_predefinito %}
+                    <button onclick="impostaPredefinito({{ mp.id_pagamento }})" style="padding:4px 8px; font-size:0.75rem; background:#e0f2fe; color:#0369a1; border:none; border-radius:4px; cursor:pointer;">Predefinito</button>
+                    <button onclick="rimuoviMetodo({{ mp.id_pagamento }})" style="padding:4px 8px; font-size:0.75rem; background:#fee2e2; color:#dc2626; border:none; border-radius:4px; cursor:pointer;">Rimuovi</button>
+                    {% endif %}
+                </div>
+            </div>
+            {% empty %}
+            <p style="color:#94a3b8; text-align:center;">Nessun metodo di pagamento.</p>
+            {% endfor %}
+        </div>
+        <button onclick="aggiungiMetodo()" style="width:100%; padding:10px; background:#f1f5f9; color:#1e293b; border:1px dashed #cbd5e1; border-radius:8px; cursor:pointer; margin-bottom:1.5rem;">+ Aggiungi Metodo</button>
+        
+        <h3 style="font-size:1rem; margin-bottom:0.75rem; color:#64748b;">🎁 Promozioni Disponibili (UC-17)</h3>
+        <div style="margin-bottom:1rem;">
+            {% for promo in promozioni %}
+            <div style="padding:10px; background:linear-gradient(135deg, #f0fdf4, #dcfce7); border-radius:8px; margin-bottom:8px; border:1px solid #bbf7d0;">
+                <div style="font-weight:600;">{{ promo.nome }}</div>
+                <div style="font-size:0.85rem; color:#15803d;">{{ promo.get_tipo_sconto_display }}: {{ promo.valore_sconto }}{% if promo.tipo_sconto == 'percentuale' %}%{% else %}€{% endif %}</div>
+                <div style="font-size:0.8rem; color:#64748b;">Scade: {{ promo.data_scadenza|date:"d/m/Y" }}</div>
+            </div>
+            {% empty %}
+            <p style="color:#94a3b8; text-align:center;">Nessuna promozione disponibile al momento.</p>
+            {% endfor %}
+        </div>
+        
+        <!-- IF-UT.14: Applicare promozione -->
+        <h3 style="font-size:1rem; margin-bottom:0.75rem; color:#64748b;">🏷️ Applica Codice Promozionale</h3>
+        <div style="display:flex; gap:8px; margin-bottom:1.5rem;">
+            <input type="text" id="codicePromoInput" placeholder="Inserisci codice promo" style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; text-transform:uppercase;">
+            <button onclick="applicaPromozione()" style="padding:10px 16px; background:var(--color-primary); color:white; border:none; border-radius:8px; font-weight:600; cursor:pointer;">Applica</button>
+        </div>
+        
+        {% if wallet %}
+        <h3 style="font-size:1rem; margin-bottom:0.75rem; color:#64748b;">💰 Wallet</h3>
+        <div style="padding:1rem; background:linear-gradient(135deg, #eff6ff, #dbeafe); border-radius:12px; margin-bottom:1.5rem; text-align:center;">
+            <div style="font-size:2rem; font-weight:700; color:#1d4ed8;">€{{ wallet.saldo_credito }}</div>
+            <div style="font-size:0.85rem; color:#64748b;">Saldo disponibile</div>
+        </div>
+        {% endif %}
+        
+        <h3 style="font-size:1rem; margin-bottom:0.75rem; color:#64748b;">🎫 I Miei Ticket Assistenza (UC-22)</h3>
+        <div style="margin-bottom:1rem;">
+            {% for t in tickets_utente %}
+            <div style="padding:10px; background:#f8fafc; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; border:1px solid #e2e8f0;">
+                <div>
+                    <div style="font-weight:600;">Ticket #{{ t.id_ticket }} <span style="font-size:0.8rem; font-weight:normal; color:#64748b;">({{ t.get_categoria_display }})</span></div>
+                    <div style="font-size:0.85rem; {% if t.stato == 'chiuso' %}color:#94a3b8;{% else %}color:#3b82f6;{% endif %}">{{ t.get_stato_display }}</div>
+                </div>
+                <button onclick="apriChat({{ t.id_ticket }})" style="padding:6px 12px; background:var(--color-primary); color:white; border:none; border-radius:6px; cursor:pointer;">Apri Chat</button>
+            </div>
+            {% empty %}
+            <p style="color:#94a3b8; text-align:center; font-size:0.9rem;">Non hai nessun ticket aperto.</p>
+            {% endfor %}
+            <button onclick="apriNuovoTicket()" style="width:100%; padding:10px; background:#f1f5f9; color:#1e293b; border:1px dashed #cbd5e1; border-radius:8px; cursor:pointer; margin-top:0.5rem;">+ Apri Nuovo Ticket</button>
+        </div>
+        
+        <button onclick="chiudiProfilo()" style="width:100%; padding:12px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Chiudi Menu</button>
+    </div>
+</div>
+
+<!-- Modal Chat Assistenza -->
+<div id="modalChat" class="modal-overlay">
+    <div class="modal-content" style="max-height: 85vh; display:flex; flex-direction:column;">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem; display:flex; justify-content:space-between;">
+            <span>💬 Ticket #<span id="chatIdTicket">--</span></span>
+            <span id="chatStato" style="font-size:0.85rem; padding:4px 8px; border-radius:12px; background:#e2e8f0; color:#475569;">--</span>
+        </h2>
+        
+        <div id="chatHistory" style="flex:1; overflow-y:auto; background:#f8fafc; border-radius:12px; padding:10px; margin-bottom:1rem; display:flex; flex-direction:column; gap:10px; min-height:200px; max-height:400px;">
+            <!-- Messaggi aggiunti dinamicamente qui -->
+        </div>
+        
+        <div style="display:flex; gap:8px;" id="chatInputArea">
+            <input type="text" id="chatNuovoMessaggio" placeholder="Scrivi un messaggio..." style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; font-family:Inter, sans-serif;">
+            <button onclick="inviaMessaggioChat()" style="padding:10px 16px; background:#3b82f6; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Invia</button>
+        </div>
+        
+        <button onclick="chiudiChat()" style="width:100%; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer; margin-top:1rem;">Chiudi Chat</button>
+    </div>
+</div>
+
+<!-- Modal Nuovo Ticket -->
+<div id="modalNuovoTicket" class="modal-overlay">
+    <div class="modal-content">
+        <h2 style="margin-bottom:1rem; font-size:1.2rem;">📝 Apri Nuovo Ticket</h2>
+        <p style="margin-bottom:1rem; font-size:0.9rem; color:#64748b;">Seleziona il motivo e descrivi il problema.</p>
+        <select id="nuovoTicketCategoria" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem;">
+            <option value="tecnico">Problema Tecnico / Mezzo</option>
+            <option value="pagamento">Problemi di Pagamento</option>
+            <option value="account">Gestione Account</option>
+            <option value="altro">Altro / Informazioni</option>
+        </select>
+        <textarea id="nuovoTicketMessaggio" placeholder="Descrivi qui il tuo problema..." style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:1rem; min-height:80px; font-family:Inter, sans-serif; resize:none;"></textarea>
+        <div style="display:flex; gap:10px;">
+            <button onclick="chiudiNuovoTicket()" style="flex:1; padding:10px; background:#f1f5f9; color:#1e293b; border:none; border-radius:8px; cursor:pointer;">Annulla</button>
+            <button onclick="inviaNuovoTicket()" style="flex:1; padding:10px; background:#3b82f6; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600;">Apri Ticket</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Stima Costo Pre-Corsa (UC-05) -->
+<div id="modalStimaCosto" class="modal-overlay">
+    <div class="modal-content">
+        <div style="text-align:center; margin-bottom:1.5rem;">
+            <div style="font-size:3rem; margin-bottom:0.5rem;">💰</div>
+            <h2 style="font-size:1.3rem; margin-bottom:0.25rem;">Stima Costo Pre-Corsa</h2>
+            <p style="color:#64748b; font-size:0.9rem;">Preventivo per il tuo viaggio</p>
+        </div>
+        <div style="background:#f8fafc; border-radius:12px; padding:1.25rem; margin-bottom:1.5rem;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Distanza</span>
+                <span style="font-weight:600;" id="stimaDistanza">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Tempo stimato</span>
+                <span style="font-weight:600;" id="stimaTempo">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Tariffa</span>
+                <span style="font-weight:600;" id="stimaTariffa">--</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#64748b;">Costo base</span>
+                <span style="font-weight:600;" id="stimaCostoBase">--</span>
+            </div>
+            <div id="stimaScontoRiga" style="display:none; justify-content:space-between; margin-bottom:0.75rem;">
+                <span style="color:#15803d;">🎁 Sconto promozione</span>
+                <span style="font-weight:600; color:#15803d;" id="stimaSconto">--</span>
+            </div>
+            <div id="stimaPromoNomeRiga" style="display:none; margin-bottom:0.75rem;">
+                <span style="font-size:0.8rem; color:#15803d; font-style:italic;" id="stimaPromoNome"></span>
+            </div>
+            <hr style="border:none; border-top:1px solid #e2e8f0; margin:0.75rem 0;">
+            <div style="display:flex; justify-content:space-between;">
+                <span style="font-weight:700; font-size:1.1rem;">Preventivo finale</span>
+                <span style="font-weight:700; font-size:1.1rem; color:var(--color-primary);" id="stimaCostoFinale">--</span>
+            </div>
+        </div>
+        <button onclick="document.getElementById('modalStimaCosto').style.display='none'" style="width:100%; padding:12px; background:var(--color-primary); color:white; border:none; border-radius:8px; font-weight:600; cursor:pointer;">Chiudi</button>
+    </div>
+</div>
+
+<script>
+    let USER_LAT = 41.1171;
+    let USER_LON = 16.8719;
+    let raggioRicerca = 2000; // in metri
+    let filtroAttuale = 'tutti';
+    let mapMarkers = {};
+    let map;
+    let userMarker;
+    const mezziData = {{ mezzi_data_json|safe }};
+
+    // Calcolo distanza Haversine
+    function haversineDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371000; // metri
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                  Math.sin(dLon/2) * Math.sin(dLon/2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return Math.round(R * c);
+    }
+
+    function formatDistance(meters) {
+        if (meters < 1000) return meters + 'm';
+        return (meters / 1000).toFixed(1) + 'km';
+    }
+
+    function aggiornaRaggio(valoreKm) {
+        document.getElementById('radiusValue').innerText = valoreKm + ' km';
+        raggioRicerca = valoreKm * 1000;
+        filtraMezzi();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        map = L.map('map', { zoomControl: false }).setView([USER_LAT, USER_LON], 15);
+        
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19
+        }).addTo(map);
+        
+        var userIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: "<div style='background-color:#10b981; width:16px; height:16px; border-radius:50%; border:3px solid white; box-shadow:0 0 4px rgba(0,0,0,0.3);'></div>",
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+        });
+        userMarker = L.marker([USER_LAT, USER_LON], {icon: userIcon}).addTo(map);
+        
+        // Inizializza subito con coordinate di default per permettere i filtri prima che arrivi la posizione reale
+        inizializzaMappaMezzi();
+        
+        // UC-01: Localizzazione
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+                    USER_LAT = position.coords.latitude;
+                    USER_LON = position.coords.longitude;
+                    
+                    // UC-01 Step 3: Centra mappa
+                    map.setView([USER_LAT, USER_LON], 15);
+                    userMarker.setLatLng([USER_LAT, USER_LON]);
+                    
+                    inizializzaMappaMezzi();
+                },
+                function(error) {
+                    // Flusso 2a: Notifica per localizzazione non disponibile
+                    alert("⚠️ Impossibile rilevare la posizione (o permesso negato). Utilizzeremo una posizione predefinita (Bari). Per usare al meglio il servizio, attiva la geolocalizzazione.");
+                    console.warn("⚠️ Impossibile rilevare la posizione (o permesso negato). Utilizzeremo una posizione predefinita (Bari).");
+                    inizializzaMappaMezzi();
+                },
+                { timeout: 10000, enableHighAccuracy: true }
+            );
+        } else {
+            alert("⚠️ Il tuo browser non supporta la geolocalizzazione.");
+            inizializzaMappaMezzi();
+        }
+
+        // UC-01: Filtro dinamico in base all'area visualizzata sulla mappa
+        map.on('moveend', function() {
+            let center = map.getCenter();
+            inizializzaMappaMezzi(center.lat, center.lng);
+        });
+    });
+
+    let markersInizializzati = false;
+    function inizializzaMappaMezzi(centroLat = USER_LAT, centroLon = USER_LON) {
+        if (!markersInizializzati) {
+            {% if not corsa_attiva %}
+                {% for mezzo in mezzi %}
+                var marker = L.circleMarker([{{ mezzo.latitudine|stringformat:"f" }}, {{ mezzo.longitudine|stringformat:"f" }}], {
+                    color: '#0f172a', fillColor: '#ffffff', fillOpacity: 1, radius: 8, weight: 2
+                }).addTo(map);
+                marker.bindPopup("<b>{{ mezzo.get_tipologia_display }} #{{ mezzo.id_mezzo }}</b><br>🔋 {{ mezzo.livello_carica }}%");
+                mapMarkers[{{ mezzo.id_mezzo }}] = {
+                    marker: marker, 
+                    tipo: '{{ mezzo.tipologia }}',
+                    lat: {{ mezzo.latitudine|stringformat:"f" }},
+                    lon: {{ mezzo.longitudine|stringformat:"f" }}
+                };
+                {% endfor %}
+            {% endif %}
+            markersInizializzati = true;
+        }
+
+        // Calcola distanze reali per ogni mezzo rispetto al centro di ricerca
+        document.querySelectorAll('.dist-label').forEach(el => {
+            const card = el.closest('.vehicle-card');
+            const lat = parseFloat(card.getAttribute('data-lat'));
+            const lon = parseFloat(card.getAttribute('data-lon'));
+            const dist = haversineDistance(centroLat, centroLon, lat, lon);
+            el.textContent = formatDistance(dist);
+            card.setAttribute('data-dist', dist);
+        });
+        
+        filtraMezzi();
+    }
+
+    // Filtri e Ricerca
+    function setFiltro(tipo, btn) {
+        filtroAttuale = tipo;
+        document.querySelectorAll('#filterButtons .badge').forEach(b => {
+            b.classList.remove('active');
+            b.style.background = 'white';
+            b.style.color = '#1e293b';
+        });
+        btn.classList.add('active');
+        btn.style.background = 'var(--color-primary)';
+        btn.style.color = 'white';
+        filtraMezzi();
+    }
+
+    function filtraMezzi() {
+        const query = document.getElementById('searchInput').value.toLowerCase().trim();
+        const cards = document.querySelectorAll('.vehicle-card');
+        let count = 0;
+
+        cards.forEach(card => {
+            const tipo = card.getAttribute('data-tipologia');
+            const id = card.getAttribute('data-id');
+            const dist = parseFloat(card.getAttribute('data-dist') || 999999);
+            
+            // Cerca per ID o per nome tipologia
+            const tipoLabel = tipo.replace(/_/g, ' ');
+            const matchQuery = !query || id.includes(query) || tipoLabel.includes(query);
+            const matchFiltro = filtroAttuale === 'tutti' || tipo === filtroAttuale;
+            const matchRaggio = dist <= raggioRicerca;
+
+            if (matchQuery && matchFiltro && matchRaggio) {
+                card.style.display = 'flex';
+                if(mapMarkers[id]) mapMarkers[id].marker.addTo(map);
+                count++;
+            } else {
+                card.style.display = 'none';
+                if(mapMarkers[id]) map.removeLayer(mapMarkers[id].marker);
+            }
+        });
+
+        const countEl = document.getElementById('countMezzi');
+        const alertNoMezzi = document.getElementById('alertNoMezzi');
+        
+        if(countEl) {
+            countEl.innerText = count + (count === 1 ? " mezzo nel raggio" : " mezzi nel raggio");
+        }
+        
+        // Flusso 5a: Nessun mezzo disponibile nel raggio
+        if (alertNoMezzi) {
+            if (count === 0 && cards.length > 0) {
+                alertNoMezzi.style.display = 'block';
+            } else {
+                alertNoMezzi.style.display = 'none';
+            }
+        }
+    }
+
+    // UC-03: Prenotazione
+    async function prenotaMezzo(idMezzo) {
+        if(!confirm("Vuoi prenotare il mezzo #" + idMezzo + " per 15 minuti?")) return;
+        const res = await fetch("{% url 'api_prenota_mezzo' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: idMezzo})
+        });
+        const data = await res.json();
+        if(data.success) { alert("Mezzo prenotato con successo!"); window.location.reload(); } 
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    // UC-04: Sblocco Corsa
+    async function sbloccaMezzo(idMezzo_suggerito) {
+        // UC-04 Passo 1: L'utente fornisce al sistema l'identificativo
+        const inputId = prompt("Inserisci l'identificativo (ID) del mezzo per confermare lo sblocco:", idMezzo_suggerito);
+        if (inputId === null) return; // Azione annullata
+        
+        const idInviato = parseInt(inputId, 10);
+        if (isNaN(idInviato)) {
+            alert("Devi inserire un numero valido per l'ID del mezzo.");
+            return;
+        }
+
+        const res = await fetch("{% url 'api_sblocca_mezzo' %}", {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: idInviato})
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Mezzo sbloccato! La corsa è iniziata.');
+            location.reload();
+        } else {
+            // UC-04 Flusso 2a: Identificativo non valido o errato
+            alert('Errore nello sblocco: ' + (data.error || 'Identificativo non valido. Riprova.'));
+        }
+    }
+
+    // UC-07: Termina Corsa con riepilogo pagamento
+    async function terminaCorsa(idCorsa) {
+        if(!confirm("Vuoi terminare la corsa? Il costo verrà addebitato.")) return;
+        
+        let latRilascio = USER_LAT;
+        let lonRilascio = USER_LON;
+        const simulaInput = document.getElementById('simulaGpsDestinazione');
+        if (simulaInput && simulaInput.value.trim()) {
+            const parts = simulaInput.value.trim().split(',');
+            if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+                latRilascio = parseFloat(parts[0]);
+                lonRilascio = parseFloat(parts[1]);
+            } else {
+                alert("Formato simulazione GPS non valido. Usa: lat,lon (es: 41.1171,16.8719)");
+                return;
+            }
+        }
+
+        const res = await fetch("{% url 'api_termina_corsa' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_corsa: idCorsa, lat: latRilascio, lon: lonRilascio})
+        });
+        const data = await res.json();
+        if(data.success && data.riepilogo) {
+            // UC-07 Flusso 5a: Addebito fallito
+            if (data.riepilogo.pagamento_fallito) {
+                alert("⚠️ ATTENZIONE: L'addebito non è riuscito. La corsa è stata terminata e il mezzo rilasciato, ma il tuo account è stato SOSPESO. Regolarizza la tua posizione al più presto.");
+            }
+            
+            // UC-21: Mostra eventuale sconto parcheggio
+            const modalSconto = document.getElementById('riepilogoScontoContainer');
+            if (data.riepilogo.sconto_parcheggio > 0) {
+                document.getElementById('riepilogoSconto').textContent = '-€' + data.riepilogo.sconto_parcheggio.toFixed(2);
+                if (modalSconto) modalSconto.style.display = 'flex';
+            } else {
+                if (modalSconto) modalSconto.style.display = 'none';
+            }
+            
+            // Mostra il riepilogo
+            document.getElementById('riepilogoDurata').textContent = data.riepilogo.durata_minuti + ' min';
+            document.getElementById('riepilogoTariffa').textContent = '€' + data.riepilogo.tariffa_applicata.toFixed(2) + '/min';
+            document.getElementById('riepilogoSoste').textContent = data.riepilogo.soste_effettuate;
+            document.getElementById('riepilogoTotale').textContent = '€' + data.riepilogo.importo_totale.toFixed(2);
+            document.getElementById('modalRiepilogo').style.display = 'flex';
+        } else {
+            alert("Impossibile terminare: " + (data.error || 'Operazione fallita'));
+        }
+    }
+
+    function chiudiRiepilogo() {
+        document.getElementById('modalRiepilogo').style.display = 'none';
+        window.location.reload();
+    }
+
+    // Segnalazione Guasto
+    // UC-22: Gestione Ticket e Chat Assistenza (Frontend Utente)
+    let currentTicketId = null;
+    let chatInterval = null;
+
+    function apriNuovoTicket() {
+        if(typeof chiudiProfilo === 'function') chiudiProfilo();
+        document.getElementById('modalNuovoTicket').style.display = 'flex';
+        document.getElementById('nuovoTicketCategoria').value = 'altro';
+        document.getElementById('nuovoTicketMessaggio').value = '';
+    }
+
+    function chiudiNuovoTicket() {
+        document.getElementById('modalNuovoTicket').style.display = 'none';
+    }
+
+    async function inviaNuovoTicket() {
+        const categoria = document.getElementById('nuovoTicketCategoria').value;
+        const messaggio = document.getElementById('nuovoTicketMessaggio').value.trim();
+        
+        if (!messaggio) { alert("Inserisci un messaggio per il ticket."); return; }
+        
+        const res = await fetch("{% url 'api_chat_assistenza' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ azione: 'nuovo_ticket', categoria: categoria, messaggio: messaggio })
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            alert("Ticket aperto con successo! ID: " + data.id_ticket);
+            chiudiNuovoTicket();
+            window.location.reload();
+        } else {
+            alert("Errore: " + (data.error || 'Creazione fallita'));
+        }
+    }
+
+    async function apriChat(idTicket) {
+        currentTicketId = idTicket;
+        document.getElementById('chatIdTicket').innerText = idTicket;
+        document.getElementById('modalChat').style.display = 'flex';
+        document.getElementById('chatNuovoMessaggio').value = '';
+        
+        await caricaMessaggiChat();
+        
+        // Avvia polling ogni 5 secondi
+        if (chatInterval) clearInterval(chatInterval);
+        chatInterval = setInterval(caricaMessaggiChat, 5000);
+    }
+
+    function chiudiChat() {
+        document.getElementById('modalChat').style.display = 'none';
+        if (chatInterval) clearInterval(chatInterval);
+        currentTicketId = null;
+    }
+
+    async function caricaMessaggiChat() {
+        if (!currentTicketId) return;
+        
+        const res = await fetch(`{% url 'api_chat_assistenza' %}?id_ticket=${currentTicketId}`);
+        const data = await res.json();
+        
+        if (data.success) {
+            document.getElementById('chatStato').innerText = data.stato.toUpperCase();
+            
+            const historyDiv = document.getElementById('chatHistory');
+            historyDiv.innerHTML = ''; // Svuota storico
+            
+            if (data.messaggi.length === 0) {
+                historyDiv.innerHTML = '<p style="text-align:center; color:#94a3b8;">Nessun messaggio.</p>';
+            } else {
+                data.messaggi.forEach(msg => {
+                    const isUtente = msg.mittente === 'utente';
+                    const div = document.createElement('div');
+                    div.style.maxWidth = '80%';
+                    div.style.padding = '8px 12px';
+                    div.style.borderRadius = '12px';
+                    div.style.marginBottom = '5px';
+                    div.style.fontSize = '0.95rem';
+                    
+                    if (isUtente) {
+                        div.style.alignSelf = 'flex-end';
+                        div.style.background = '#dbeafe';
+                        div.style.border = '1px solid #bfdbfe';
+                        div.style.color = '#1e3a8a';
+                    } else {
+                        div.style.alignSelf = 'flex-start';
+                        div.style.background = '#f1f5f9';
+                        div.style.border = '1px solid #e2e8f0';
+                        div.style.color = '#334155';
+                    }
+                    
+                    div.innerHTML = `<strong>${isUtente ? 'Tu' : 'Operatore'}</strong> <span style="font-size:0.75rem; color:#64748b; margin-left:8px;">${msg.timestamp}</span><br><div style="margin-top:4px;">${msg.testo.replace(/\\n/g, '<br>')}</div>`;
+                    historyDiv.appendChild(div);
+                });
+            }
+            
+            // Auto-scroll in fondo
+            historyDiv.scrollTop = historyDiv.scrollHeight;
+            
+            // Disabilita input se chiuso
+            if (data.stato === 'chiuso') {
+                document.getElementById('chatInputArea').style.display = 'none';
+            } else {
+                document.getElementById('chatInputArea').style.display = 'flex';
+            }
+        }
+    }
+
+    async function inviaMessaggioChat() {
+        if (!currentTicketId) return;
+        const msgInput = document.getElementById('chatNuovoMessaggio');
+        const testo = msgInput.value.trim();
+        
+        if (!testo) return;
+        
+        msgInput.value = ''; // Pulisci subito l'input
+        
+        const res = await fetch("{% url 'api_chat_assistenza' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ azione: 'invia_messaggio', id_ticket: currentTicketId, testo: testo })
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            await caricaMessaggiChat(); // Ricarica subito i messaggi
+        } else {
+            alert("Errore invio messaggio: " + (data.error || ''));
+        }
+    }
+
+    function apriModaleGuasto() {
+        document.getElementById('modalGuasto').style.display = 'flex';
+    }
+    function chiudiModaleGuasto() {
+        document.getElementById('modalGuasto').style.display = 'none';
+    }
+    async function inviaSegnalazioneGuasto() {
+        const idMezzoEl = document.getElementById('guastoIdMezzo');
+        if (!idMezzoEl) { alert('Errore: nessun mezzo associato.'); return; }
+        const idMezzo = idMezzoEl.value;
+        const problema = document.getElementById('guastoProblema').value;
+        
+        const res = await fetch("{% url 'api_segnala_guasto' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: parseInt(idMezzo), problema: problema})
+        });
+        const data = await res.json();
+        if(data.success) { 
+            chiudiModaleGuasto();
+            if (data.corsa_terminata && data.riepilogo) {
+                alert("Segnalazione inviata! La corsa è stata terminata automaticamente.");
+                
+                const modalSconto = document.getElementById('riepilogoScontoContainer');
+                if (data.riepilogo.sconto_parcheggio > 0) {
+                    document.getElementById('riepilogoSconto').textContent = '-€' + data.riepilogo.sconto_parcheggio.toFixed(2);
+                    if (modalSconto) modalSconto.style.display = 'flex';
+                } else {
+                    if (modalSconto) modalSconto.style.display = 'none';
+                }
+                
+                document.getElementById('riepilogoDurata').textContent = data.riepilogo.durata_minuti + ' min';
+                document.getElementById('riepilogoTariffa').textContent = '€' + data.riepilogo.tariffa_applicata.toFixed(2) + '/min';
+                document.getElementById('riepilogoSoste').textContent = data.riepilogo.soste_effettuate;
+                document.getElementById('riepilogoTotale').textContent = '€' + data.riepilogo.importo_totale.toFixed(2);
+                document.getElementById('modalRiepilogo').style.display = 'flex';
+            } else {
+                alert("Segnalazione inviata con successo!");
+                window.location.reload();
+            }
+        } 
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    // UC-02: Dettaglio Mezzo
+    async function mostraDettaglioMezzo(idMezzo) {
+        const res = await fetch("{% url 'api_dettaglio_mezzo' %}?id_mezzo=" + idMezzo);
+        const data = await res.json();
+        if (data.success) {
+            const m = data.mezzo;
+            
+            // Flusso Alternativo 2a: Dati parzialmente non disponibili
+            const alertBox = document.getElementById('avvisoDettaglioParziale');
+            if (data.dati_parziali) {
+                alertBox.innerHTML = `<div style="background: #fffbeb; color: #b45309; padding: 10px; border-radius: 8px; margin-bottom: 1rem; border: 1px solid #fde68a; font-size: 0.85rem;">
+                    <strong>⚠️ Attenzione:</strong> Alcuni dati del mezzo non sono attualmente disponibili (${data.campi_mancanti.join(', ')}).
+                </div>`;
+            } else {
+                alertBox.innerHTML = '';
+            }
+
+            document.getElementById('dettaglioTipologia').textContent = m.tipologia || 'Non disponibile';
+            document.getElementById('dettaglioBatteria').textContent = m.livello_carica !== null ? m.livello_carica + '%' : 'Non disponibile';
+            document.getElementById('dettaglioAutonomia').textContent = m.autonomia_stimata !== null ? m.autonomia_stimata + ' km' : 'Non disponibile';
+            
+            const usuraLabels = {1: '★★★★★ Nuovo', 2: '★★★★☆ Buono', 3: '★★★☆☆ Discreto', 4: '★★☆☆☆ Usato', 5: '★☆☆☆☆ Da sostituire'};
+            document.getElementById('dettaglioUsura').textContent = m.livello_usura !== null ? (usuraLabels[m.livello_usura] || m.livello_usura) : 'Non disponibile';
+            
+            document.getElementById('dettaglioStato').textContent = m.stato || 'Non disponibile';
+            document.getElementById('btnPrenotaDaDettaglio').setAttribute('onclick', 'chiudiDettaglio(); prenotaMezzo(' + idMezzo + ')');
+            document.getElementById('modalDettaglio').style.display = 'flex';
+        }
+    }
+    function chiudiDettaglio() {
+        document.getElementById('modalDettaglio').style.display = 'none';
+    }
+
+    // Profilo e Pagamenti
+    function apriPannelloProfilo() { document.getElementById('modalProfilo').style.display = 'flex'; }
+    function chiudiProfilo() { document.getElementById('modalProfilo').style.display = 'none'; }
+
+    async function aggiungiMetodo() {
+        const tipo = prompt("Tipo di pagamento:\n1) carta_credito\n2) carta_debito\n3) portafoglio_digitale", "carta_credito");
+        if (!tipo) return;
+        const res = await fetch("{% url 'api_gestione_pagamento' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({azione: 'aggiungi', tipo: tipo, riferimento: '****' + Math.floor(Math.random()*9000+1000)})
+        });
+        const data = await res.json();
+        if(data.success) { alert("Metodo aggiunto!"); window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    async function rimuoviMetodo(idPagamento) {
+        if(!confirm("Vuoi rimuovere questo metodo di pagamento?")) return;
+        const res = await fetch("{% url 'api_gestione_pagamento' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({azione: 'rimuovi', id_pagamento: idPagamento})
+        });
+        const data = await res.json();
+        if(data.success) { window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    async function impostaPredefinito(idPagamento) {
+        const res = await fetch("{% url 'api_gestione_pagamento' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({azione: 'predefinito', id_pagamento: idPagamento})
+        });
+        const data = await res.json();
+        if(data.success) { window.location.reload(); }
+        else { alert("Errore: " + (data.error || 'Operazione fallita')); }
+    }
+
+    // Chat Assistenza
+    function apriChat() { document.getElementById('modalChat').style.display = 'flex'; }
+    function chiudiChat() { document.getElementById('modalChat').style.display = 'none'; }
+    
+    async function inviaChat() {
+        const categoria = document.getElementById('chatCategoria').value;
+        const messaggio = document.getElementById('chatMessaggio').value;
+        if (!messaggio.trim()) { alert("Inserisci un messaggio."); return; }
+        
+        // 1. Richiedi Assistenza
+        const res1 = await fetch("{% url 'api_chat_assistenza' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({azione: 'apri', categoria: categoria})
+        });
+        const data1 = await res1.json();
+        if (!data1.success) { alert("Errore nell'apertura della richiesta di assistenza."); return; }
+        
+        if (data1.chat_diretta) {
+            // Flusso Principale: Operatore disponibile in tempo reale
+            chiudiChat();
+            let reply = prompt("👨‍💻 " + data1.messaggio + "\n\nIl tuo primo messaggio era: '" + messaggio + "'\nScrivi una risposta:");
+            while(reply !== null && reply.trim() !== "") {
+                reply = prompt("👨‍💻 Operatore: Perfetto, sto verificando la tua pratica. C'è altro che devo sapere?\n\nScrivi la tua risposta (o premi Annulla per chiudere la chat):");
+            }
+            alert("Chat terminata. Speriamo di esserti stati d'aiuto!");
+        } else {
+            // Flusso Alternativo 2a: Nessun operatore, conversione in ticket asincrono
+            const res2 = await fetch("{% url 'api_chat_assistenza' %}", {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({azione: 'messaggio', id_ticket: data1.id_ticket, testo: messaggio})
+            });
+            const data2 = await res2.json();
+            if (data2.success) {
+                alert(data1.messaggio); // Mostra il messaggio di ritardo/ticket creato
+                chiudiChat();
+            } else {
+                alert("Errore nell'invio del messaggio al ticket.");
+            }
+        }
+    }
+
+    // ===================================================
+    // UC-05: Stima Costo Pre-Corsa (con promozioni)
+    // ===================================================
+    let percorsoLayer = null;  // Per il tracciato sulla mappa
+
+    function getDestinazione(idMezzo) {
+        const input = document.getElementById('dest_' + idMezzo);
+        if (!input || !input.value.trim()) {
+            alert("Inserisci una destinazione nel formato lat,lon (es: 41.12,16.87)");
+            return null;
+        }
+        const parts = input.value.trim().split(',');
+        if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) {
+            alert("Formato non valido. Usa: lat,lon (es: 41.12,16.87)");
+            return null;
+        }
+        return { lat: parseFloat(parts[0]), lon: parseFloat(parts[1]) };
+    }
+
+    async function stimaCostoPreCorsa(idMezzo) {
+        const dest = getDestinazione(idMezzo);
+        if (!dest) return;
+
+        const res = await fetch("{% url 'api_stima_costo' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: idMezzo, destinazione: dest})
+        });
+        const data = await res.json();
+        if (data.success && data.stima) {
+            const s = data.stima;
+            document.getElementById('stimaDistanza').textContent = s.distanza_km + ' km';
+            document.getElementById('stimaTempo').textContent = s.tempo_stimato_min + ' min';
+            document.getElementById('stimaTariffa').textContent = '€' + s.tariffa_minuto.toFixed(2) + '/min';
+            document.getElementById('stimaCostoBase').textContent = '€' + s.costo_base.toFixed(2);
+            document.getElementById('stimaCostoFinale').textContent = '€' + s.costo_stimato.toFixed(2);
+
+            // Mostra sconto se presente
+            if (s.sconto_applicato > 0) {
+                document.getElementById('stimaScontoRiga').style.display = 'flex';
+                document.getElementById('stimaSconto').textContent = '-€' + s.sconto_applicato.toFixed(2);
+                document.getElementById('stimaPromoNomeRiga').style.display = 'block';
+                document.getElementById('stimaPromoNome').textContent = 'Promozione: ' + s.promo_nome;
+            } else {
+                document.getElementById('stimaScontoRiga').style.display = 'none';
+                document.getElementById('stimaPromoNomeRiga').style.display = 'none';
+            }
+
+            document.getElementById('modalStimaCosto').style.display = 'flex';
+        } else {
+            alert("Errore: " + (data.error || 'Impossibile calcolare la stima'));
+        }
+    }
+
+    // ===================================================
+    // UC-06: Calcolare Percorso Ottimale
+    // ===================================================
+    async function calcolaPercorso(idMezzo) {
+        const dest = getDestinazione(idMezzo);
+        if (!dest) return;
+
+        const res = await fetch("{% url 'api_calcola_percorso' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id_mezzo: idMezzo, destinazione: dest})
+        });
+        const data = await res.json();
+        if (data.success && data.percorso) {
+            const p = data.percorso;
+
+            // Rimuovi percorso precedente se presente
+            if (percorsoLayer) { map.removeLayer(percorsoLayer); }
+
+            if (p.percorso_coords && p.percorso_coords.length > 0) {
+                // Disegna il percorso sulla mappa
+                percorsoLayer = L.polyline(p.percorso_coords, {
+                    color: '#3b82f6', weight: 4, opacity: 0.8, dashArray: '10, 6'
+                }).addTo(map);
+
+                // Aggiungi marker destinazione
+                L.marker([p.destinazione.lat, p.destinazione.lon]).addTo(map)
+                    .bindPopup('<b>Destinazione</b><br>' + p.distanza_km + ' km • ' + p.tempo_stimato_min + ' min').openPopup();
+
+                // Centra la mappa sul percorso
+                map.fitBounds(percorsoLayer.getBounds(), { padding: [50, 50] });
+            }
+
+            // Mostra avviso se c'è una zona con restrizione
+            if (p.avviso) {
+                let msg = '⚠️ ' + p.avviso;
+                if (p.suggerimento_veicolo) {
+                    msg += '\n\nSuggerimento: prova con un ' + p.suggerimento_veicolo.replace(/_/g, ' ') + '.';
+                }
+                alert(msg);
+            } else {
+                alert('✅ Percorso calcolato: ' + p.distanza_km + ' km, ~' + p.tempo_stimato_min + ' min');
+            }
+        } else {
+            alert("Errore: " + (data.error || 'Impossibile calcolare il percorso'));
+        }
+    }
+
+    // ===================================================
+    // IF-UT.14: Applicare Promozione
+    // ===================================================
+    async function applicaPromozione() {
+        const codice = document.getElementById('codicePromoInput').value.trim();
+        if (!codice) { alert("Inserisci un codice promozionale."); return; }
+
+        const res = await fetch("{% url 'api_applica_promozione' %}", {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({codice: codice})
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('✅ Promozione "' + data.promo.nome + '" applicata con successo!\nSconto: ' + data.promo.valore + (data.promo.tipo_sconto === 'percentuale' ? '%' : '€'));
+            document.getElementById('codicePromoInput').value = '';
+        } else {
+            alert("❌ " + (data.error || 'Codice non valido'));
+        }
+    }
+</script>
+
+<style>
+    #filterButtons .badge { transition: all 0.2s ease; cursor: pointer; }
+    #filterButtons .badge.active { background: var(--color-primary); color: white; }
+    .modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center; }
+    .modal-content { background:white; padding:2rem; border-radius:16px; width:90%; max-width:400px; animation: modalIn 0.3s ease; }
+    @keyframes modalIn { from { transform: translateY(20px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+</style>
+{% endblock %}
